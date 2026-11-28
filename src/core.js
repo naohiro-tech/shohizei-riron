@@ -465,6 +465,7 @@ export function validateGuide(g) {
       past: Number(p.past) || 0,
       recent: Array.isArray(p.recent) ? p.recent.map(Number).filter(Number.isFinite) : [],
       isNew: Boolean(p.isNew),
+      purpose: String(p.purpose ?? ''),
       tips: Array.isArray(p.tips) ? p.tips.map(String) : [],
       related: Array.isArray(p.related)
         ? p.related.filter((r) => r && r.to).map((r) => ({ to: String(r.to), why: String(r.why ?? '') }))
@@ -574,4 +575,46 @@ export function makeNumberQuiz(facts, count = 10, seed = Date.now()) {
     questions.push({ ...f, answer: ans, choices, answerIndex: choices.indexOf(ans) });
   }
   return questions;
+}
+
+// ---------- 書く前に思い出す（骨組み・頭文字） ----------
+
+const HEADING = /^\s*(\(\d+\)|（\d+）|[①-⑳]|\([イロハニホヘトチリヌル]\)|[イロハニホヘ](?=\s))\s*(.*)$/;
+const LAW_REF = /（(法|令|規|措|国通|平成|令和|所法|法人)[^（）]*）\s*$/;
+
+/** 見出しの階層（(1)=1、①=2、(イ)=3、イ=4） */
+function headingLevel(mark) {
+  if (/^[(（]\d/.test(mark)) return 1;
+  if (/^[①-⑳]/.test(mark)) return 2;
+  if (/^\(/.test(mark)) return 3;
+  return 4;
+}
+
+/**
+ * 理論の本文から骨組み（見出しの並び）を取り出す。
+ * 【 】を含まない短い行で、(1) ① (イ) イ で始まるものを見出しとみなす。
+ * 返り値: [{ level, mark, text }]
+ */
+export function outlineOf(text) {
+  const out = [];
+  for (const line of String(text).split('\n')) {
+    if (line.includes('【')) continue;
+    const m = line.match(HEADING);
+    if (!m) continue;
+    const body = m[2].replace(LAW_REF, '').trim();
+    if (!body || [...body].length > 30) continue;
+    out.push({ level: headingLevel(m[1]), mark: m[1], text: body });
+  }
+  return out;
+}
+
+/** キーワードの頭文字だけを見せる文（例: 【資産の譲渡等】→ 資〇〇〇〇〇） */
+export function initialsHint(text, seed = 1) {
+  return blanksFor(text, seed)
+    .map((s) => {
+      if (!s.blank) return s.text;
+      const chars = [...s.text];
+      return chars[0] + '〇'.repeat(Math.max(0, chars.length - 1));
+    })
+    .join('');
 }

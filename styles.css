@@ -34,6 +34,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0;
@@ -309,3 +310,22 @@ summary { cursor: pointer; color: var(--brand); font-size: 14px; margin-bottom: 
 .order-picked li, .order-result li { padding: 6px 0; border-bottom: 1px solid var(--line); }
 .order-result li.right { color: var(--ok); }
 .order-result li.wrong { color: var(--shu); }
+
+/* 趣旨・書く前に思い出す */
+.purpose-box { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--brand); border-radius: var(--radius); padding: 2px 16px 6px; margin: 14px 0; }
+.purpose-box h3 { color: var(--brand); }
+.purpose-box p { font-family: var(--serif); line-height: 1.9; }
+.recall { background: var(--surface); border: 1px dashed var(--brand); border-radius: var(--radius); padding: 10px 14px; margin: 14px 0; }
+.recall > summary { font-weight: 700; color: var(--brand); margin: 0; }
+.recall[open] > summary { margin-bottom: 6px; }
+.recall-step { margin: 8px 0; }
+.recall-body { margin-top: 6px; }
+.recall-body > p { font-family: var(--serif); line-height: 1.9; margin: 0; }
+.ol-title { font-weight: 700; font-size: 14px; margin: 10px 0 2px; }
+.outline { list-style: none; margin: 0 0 6px; padding: 0; font-size: 14px; }
+.outline li { padding: 2px 0; }
+.outline .lv1 { padding-left: 0; font-weight: 600; }
+.outline .lv2 { padding-left: 1.2em; }
+.outline .lv3 { padding-left: 2.4em; }
+.outline .lv4 { padding-left: 3.6em; }
+.theory.small { font-size: 15px; line-height: 2; padding: 12px 14px; }
