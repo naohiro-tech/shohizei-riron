@@ -11,6 +11,9 @@ import {
   validateBackup,
   parseBulk,
   mergeItems,
+  themesIn,
+  applyFilter,
+  groupByProblem,
 } from './core.js';
 import { load, save } from './storage.js';
 import { SAMPLES } from './samples.js';
@@ -59,16 +62,79 @@ function go(hash) {
   else location.hash = hash;
 }
 
+// ---------- 絞り込み（範囲・ランク） ----------
+
+const FILTER_KEY = 'shohizei-riron-filter';
+let filter = (() => {
+  try {
+    const f = JSON.parse(localStorage.getItem(FILTER_KEY));
+    if (f && typeof f === 'object') return { theme: String(f.theme ?? 'all'), rank: String(f.rank ?? 'all') };
+  } catch {
+    // 読めなければ絞り込みなし
+  }
+  return { theme: 'all', rank: 'all' };
+})();
+
+function saveFilter() {
+  try {
+    localStorage.setItem(FILTER_KEY, JSON.stringify(filter));
+  } catch {
+    // 保存できなくても画面はそのまま使える
+  }
+}
+
+/** 範囲とランクの選択欄。変えたら rerender を呼ぶ */
+function filterBar(rerender) {
+  const themes = themesIn(data.items);
+  if (filter.theme !== 'all' && !themes.includes(filter.theme)) filter.theme = 'all';
+  const chip = (group, value, label) =>
+    `<button type="button" class="chip" data-group="${group}" data-value="${esc(value)}" aria-pressed="${filter[group] === value}">${esc(label)}</button>`;
+  const html = `
+    <div class="filters">
+      <div class="filter-row" role="group" aria-label="範囲">
+        <span class="filter-label">範囲</span>
+        ${chip('theme', 'all', 'すべて')}
+        ${themes.map((t) => chip('theme', t, t === '0' ? 'サンプル' : `テーマ${t}`)).join('')}
+      </div>
+      <div class="filter-row" role="group" aria-label="ランク">
+        <span class="filter-label">ランク</span>
+        ${chip('rank', 'all', 'すべて')}${chip('rank', 'A', 'A')}${chip('rank', 'B', 'B')}${chip('rank', 'C', 'C')}
+      </div>
+    </div>`;
+  const bind = () =>
+    view.querySelectorAll('.chip').forEach((b) =>
+      b.addEventListener('click', () => {
+        filter[b.dataset.group] = b.dataset.value;
+        saveFilter();
+        rerender();
+      }),
+    );
+  return { html, bind };
+}
+
+/** まとまりの中では、問題名を省いた「〔1〕…」の部分だけを見せる */
+function shortTitle(it, groupTitle) {
+  const t = String(it.title ?? '');
+  return groupTitle && t.startsWith(groupTitle) && t.length > groupTitle.length ? t.slice(groupTitle.length) : t;
+}
+
+const isFiltered = () => filter.theme !== 'all' || filter.rank !== 'all';
+
+// 開いている問題のまとまり（画面を描き直しても開いたままにする）
+const openGroups = new Set();
+
 // ---------- 画面: 今日 ----------
 
 function renderToday() {
   const today = localToday();
-  const { due, fresh } = todayQueue(data.items, data.states, today);
-  const row = (it) => `
+  const all = todayQueue(data.items, data.states, today);
+  const due = applyFilter(all.due, filter);
+  const fresh = applyFilter(all.fresh, filter);
+  const row = (it, groupTitle = '') => `
     <li class="card-row">
       <div class="row-main">
         <span class="no">${esc(it.no)}</span>
-        <span class="title">${esc(it.title)}</span>
+        <span class="title">${esc(shortTitle(it, groupTitle))}</span>
         <span class="rank rank-${esc(it.rank)}">${esc(it.rank)}</span>
       </div>
       <div class="row-actions">
@@ -78,64 +144,88 @@ function renderToday() {
     </li>`;
 
   const studiedToday = Object.values(data.states).filter((s) => s.history?.some((h) => h.date === today)).length;
+  const bar = filterBar(renderToday);
+  const groups = groupByProblem(fresh);
+  const hiddenNote = (shown, total) =>
+    isFiltered() && shown < total ? `<p class="hint">絞り込みで ${total - shown} 件を隠しています。</p>` : '';
 
   view.innerHTML = `
     <section class="summary">
-      <div><b class="big">${due.length}</b><span>今日の復習</span></div>
-      <div><b class="big">${fresh.length}</b><span>未学習</span></div>
+      <div><b class="big">${all.due.length}</b><span>今日の復習</span></div>
+      <div><b class="big">${all.fresh.length}</b><span>未学習</span></div>
       <div><b class="big">${studiedToday}</b><span>今日やった理論</span></div>
     </section>
+    ${bar.html}
     <h2>今日の復習</h2>
     ${due.length ? `<ul class="list">${due.map(row).join('')}</ul>` : `<p class="empty">今日の復習はありません。</p>`}
+    ${hiddenNote(due.length, all.due.length)}
     <h2>まだ学習していない理論</h2>
     ${
-      fresh.length
-        ? `<ul class="list">${fresh.slice(0, freshShown).map(row).join('')}</ul>
-           ${fresh.length > freshShown ? `<button class="btn more" id="more">さらに表示（残り ${fresh.length - freshShown} 件）</button>` : ''}`
-        : `<p class="empty">すべての理論を一度は学習済みです。</p>`
+      groups.length
+        ? `<div class="groups">${groups
+            .map(
+              (g) => `<details class="group" data-key="${esc(g.key)}" ${openGroups.has(g.key) ? 'open' : ''}>
+                <summary><span class="no">${esc(g.key)}</span><span class="group-title">${esc(g.title)}</span><span class="count">${g.items.length}件</span></summary>
+                <ul class="list">${g.items.map((it) => row(it, g.title)).join('')}</ul>
+              </details>`,
+            )
+            .join('')}</div>`
+        : `<p class="empty">${all.fresh.length ? 'この条件に合う未学習の理論はありません。' : 'すべての理論を一度は学習済みです。'}</p>`
     }
+    ${hiddenNote(fresh.length, all.fresh.length)}
   `;
-  document.getElementById('more')?.addEventListener('click', () => {
-    freshShown += 10;
-    renderToday();
-  });
+  bar.bind();
+  view.querySelectorAll('details.group').forEach((d) =>
+    d.addEventListener('toggle', () => (d.open ? openGroups.add(d.dataset.key) : openGroups.delete(d.dataset.key))),
+  );
 }
-let freshShown = 10;
 
 // ---------- 画面: 一覧 ----------
 
 function renderList() {
   const today = localToday();
-  const items = [...data.items].sort(compareNo);
+  const items = applyFilter(data.items, filter);
+  const groups = groupByProblem(items);
+  const bar = filterBar(renderList);
   view.innerHTML = `
     <div class="head-row">
-      <h2>理論一覧（${items.length}）</h2>
+      <h2>理論一覧（${items.length}${isFiltered() ? ` / ${data.items.length}` : ''}）</h2>
       <div class="form-actions">
         <a class="btn" href="#bulk">まとめて登録</a>
         <a class="btn btn-primary" href="#new">理論を追加</a>
       </div>
     </div>
+    ${data.items.length ? bar.html : ''}
     ${
       items.length
         ? `<div class="table-wrap"><table>
       <thead><tr><th>番号</th><th>タイトル</th><th>ランク</th><th>前回</th><th>次回</th></tr></thead>
-      <tbody>
-      ${items
+      ${groups
         .map(
-          (it) => `<tr>
-          <td class="no">${esc(it.no)}</td>
-          <td><a href="#blank-${encodeURIComponent(it.id)}">${esc(it.title)}</a>
-            <a class="link edit-link" href="#edit-${encodeURIComponent(it.id)}">編集</a></td>
-          <td><span class="rank rank-${esc(it.rank)}">${esc(it.rank)}</span></td>
-          <td class="mark">${lastMark(it.id)}</td>
-          <td class="due">${fmtDue(data.states[it.id]?.due, today)}</td>
-        </tr>`,
+          (g) => `<tbody>
+          <tr class="group-row"><th colspan="5" scope="rowgroup"><span class="no">${esc(g.key)}</span> ${esc(g.title)}</th></tr>
+          ${g.items
+            .map(
+              (it) => `<tr>
+              <td class="no">${esc(it.no)}</td>
+              <td><a href="#blank-${encodeURIComponent(it.id)}">${esc(shortTitle(it, g.title))}</a>
+                <a class="link edit-link" href="#edit-${encodeURIComponent(it.id)}">編集</a></td>
+              <td><span class="rank rank-${esc(it.rank)}">${esc(it.rank)}</span></td>
+              <td class="mark">${lastMark(it.id)}</td>
+              <td class="due">${fmtDue(data.states[it.id]?.due, today)}</td>
+            </tr>`,
+            )
+            .join('')}
+        </tbody>`,
         )
         .join('')}
-      </tbody></table></div>`
-        : `<p class="empty">まだ理論がありません。「理論を追加」から登録してください。</p>`
+      </table></div>`
+        : data.items.length
+          ? `<p class="empty">この条件に合う理論はありません。</p>`
+          : `<p class="empty">まだ理論がありません。「理論を追加」から登録してください。</p>`
     }
   `;
+  bar.bind();
 }
 
 // ---------- 画面: 追加・編集 ----------

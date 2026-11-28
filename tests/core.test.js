@@ -15,7 +15,49 @@ import {
   validateBackup,
   parseBulk,
   mergeItems,
+  themeOf,
+  problemOf,
+  problemTitle,
+  themesIn,
+  applyFilter,
+  groupByProblem,
 } from '../src/core.js';
+
+test('番号からテーマと問題を取り出す', () => {
+  assert.equal(themeOf('2-10-3'), '2');
+  assert.equal(problemOf('2-10-3'), '2-10');
+  assert.equal(problemOf('0-1'), '0-1');
+  assert.equal(themeOf(''), '');
+  assert.equal(problemTitle('課税の対象〔1〕国内取引'), '課税の対象');
+});
+
+test('テーマとランクで絞り込む', () => {
+  const items = [
+    { no: '1-1-1', rank: 'A' },
+    { no: '2-1-1', rank: 'A' },
+    { no: '2-1-2', rank: 'B' },
+    { no: '10-1-1', rank: 'B' },
+  ];
+  assert.deepEqual(themesIn(items), ['1', '2', '10']);
+  assert.equal(applyFilter(items, { theme: '2' }).length, 2);
+  assert.equal(applyFilter(items, { rank: 'B' }).length, 2);
+  assert.deepEqual(applyFilter(items, { theme: '2', rank: 'B' }).map((i) => i.no), ['2-1-2']);
+  assert.equal(applyFilter(items, {}).length, 4);
+});
+
+test('問題ごとにまとめる（番号順、2-10 は 2-9 の後）', () => {
+  const items = [
+    { no: '2-10-1', title: '高額特定資産〔1〕x' },
+    { no: '2-9-2', title: '特定新規設立法人〔2〕y' },
+    { no: '2-9-1', title: '特定新規設立法人〔1〕z' },
+  ];
+  const g = groupByProblem(items);
+  assert.deepEqual(g.map((x) => [x.key, x.title, x.items.length]), [
+    ['2-9', '特定新規設立法人', 2],
+    ['2-10', '高額特定資産', 1],
+  ]);
+  assert.equal(g[0].items[0].no, '2-9-1');
+});
 
 test('まとめて登録: 見出しごとに理論に分かれる', () => {
   const { items, errors } = parseBulk(`# 7-15 仕入税額控除 [A]
