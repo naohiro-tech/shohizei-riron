@@ -9,8 +9,14 @@ import {
   compareNo,
   localToday,
   validateBackup,
+  parseBulk,
+  mergeItems,
 } from './core.js';
 import { load, save } from './storage.js';
+import { SAMPLES } from './samples.js';
+
+// 中身がサンプルのまま残っている理論か
+const isUntouchedSample = (it) => SAMPLES.some((s) => s.id === it.id && s.text === it.text);
 
 let data = load();
 const view = document.getElementById('view');
@@ -82,9 +88,19 @@ function renderToday() {
     <h2>今日の復習</h2>
     ${due.length ? `<ul class="list">${due.map(row).join('')}</ul>` : `<p class="empty">今日の復習はありません。</p>`}
     <h2>まだ学習していない理論</h2>
-    ${fresh.length ? `<ul class="list">${fresh.map(row).join('')}</ul>` : `<p class="empty">すべての理論を一度は学習済みです。</p>`}
+    ${
+      fresh.length
+        ? `<ul class="list">${fresh.slice(0, freshShown).map(row).join('')}</ul>
+           ${fresh.length > freshShown ? `<button class="btn more" id="more">さらに表示（残り ${fresh.length - freshShown} 件）</button>` : ''}`
+        : `<p class="empty">すべての理論を一度は学習済みです。</p>`
+    }
   `;
+  document.getElementById('more')?.addEventListener('click', () => {
+    freshShown += 10;
+    renderToday();
+  });
 }
+let freshShown = 10;
 
 // ---------- 画面: 一覧 ----------
 
@@ -94,7 +110,10 @@ function renderList() {
   view.innerHTML = `
     <div class="head-row">
       <h2>理論一覧（${items.length}）</h2>
-      <a class="btn btn-primary" href="#new">理論を追加</a>
+      <div class="form-actions">
+        <a class="btn" href="#bulk">まとめて登録</a>
+        <a class="btn btn-primary" href="#new">理論を追加</a>
+      </div>
     </div>
     ${
       items.length
@@ -180,6 +199,103 @@ function renderEdit(id) {
       go('#list');
     });
   }
+}
+
+// ---------- 画面: まとめて登録 ----------
+
+const TRANSCRIBE_PROMPT = `添付した画像は、私が持っている消費税法の理論テキストです。自分の勉強用に、次の形式で文字起こししてください。
+
+# 理論番号 タイトル [ランク]
+本文
+
+- 理論ごとに「#」の見出し行を付ける（例: # 7-15 仕入税額控除 [A]）
+- ランクがテキストに書かれていなければ [ランク] は省略する
+- 本文は一字一句そのまま書き写し、要約や言い換えはしない
+- 太字や重要語句は【 】で囲む
+- 読み取れない文字は〓にする`;
+
+function renderBulk() {
+  view.innerHTML = `
+    <h2>まとめて登録</h2>
+    <p>理論を次の形式で貼り付けると、一度に登録できます。見出し行は「#」で始め、番号・タイトル・ランクの順に書きます（ランクは省略すると B）。</p>
+    <pre class="example"># 7-15 仕入税額控除 [A]
+【事業者】が、国内において行う課税仕入れ……
+
+# 7-3 調整対象固定資産 [B]
+……</pre>
+    <details class="howto">
+      <summary>テキストの写真から作る方法</summary>
+      <ol>
+        <li>理論テキストのページをスマホで撮影する</li>
+        <li>Claude のチャットに写真を添付し、下の依頼文を貼り付けて送る</li>
+        <li>返ってきた文を、下の入力欄に貼り付ける</li>
+      </ol>
+      <p class="hint">読み取りの誤りがあることがあるので、登録前に本文とテキストを見比べてください。</p>
+      <pre class="example" id="prompt-text">${esc(TRANSCRIBE_PROMPT)}</pre>
+      <button class="btn" id="copy-prompt" type="button">依頼文をコピー</button>
+    </details>
+
+    <label for="bulk-text">貼り付ける理論
+      <textarea id="bulk-text" rows="14" placeholder="# 7-15 仕入税額控除 [A]&#10;本文……"></textarea>
+    </label>
+    <fieldset class="choice">
+      <legend>同じ番号の理論がすでにあるとき</legend>
+      <label><input type="radio" name="mode" value="overwrite" checked> 新しい本文で置き換える（学習記録は残す）</label>
+      <label><input type="radio" name="mode" value="skip"> 追加しない</label>
+    </fieldset>
+    <div id="bulk-preview" class="hint" aria-live="polite">貼り付けると、ここに読み取った件数が出ます。</div>
+    <div class="form-actions">
+      <button class="btn btn-primary" id="bulk-save" disabled>登録する</button>
+      <a class="btn" href="#list">キャンセル</a>
+    </div>
+  `;
+
+  const ta = document.getElementById('bulk-text');
+  const preview = document.getElementById('bulk-preview');
+  const saveBtn = document.getElementById('bulk-save');
+  let parsed = { items: [], errors: [] };
+
+  const refresh = () => {
+    parsed = parseBulk(ta.value);
+    const nos = new Set(data.items.map((it) => it.no).filter(Boolean));
+    const dup = parsed.items.filter((it) => it.no && nos.has(it.no)).length;
+    if (!ta.value.trim()) {
+      preview.innerHTML = '貼り付けると、ここに読み取った件数が出ます。';
+    } else {
+      preview.innerHTML = `
+        <p><b>${parsed.items.length} 件</b>の理論を読み取りました${dup ? `（うち ${dup} 件は登録済みの番号）` : ''}。</p>
+        ${parsed.items.length ? `<ul class="mini">${parsed.items.map((it) => `<li><span class="no">${esc(it.no || '番号なし')}</span> ${esc(it.title)} <span class="rank rank-${it.rank}">${it.rank}</span> <span class="hint">${[...stripMarks(it.text)].length}字</span></li>`).join('')}</ul>` : ''}
+        ${parsed.errors.length ? `<ul class="errors">${parsed.errors.map((e) => `<li>${esc(e)}</li>`).join('')}</ul>` : ''}`;
+    }
+    saveBtn.disabled = parsed.items.length === 0;
+  };
+  ta.addEventListener('input', refresh);
+
+  saveBtn.addEventListener('click', () => {
+    const mode = document.querySelector('input[name="mode"]:checked').value;
+    const r = mergeItems(data.items, parsed.items, mode);
+    data.items = r.items;
+    persist();
+    const parts = [`${r.added} 件追加`];
+    if (r.updated) parts.push(`${r.updated} 件置き換え`);
+    if (r.skipped) parts.push(`${r.skipped} 件スキップ`);
+    toast(parts.join('・') + 'しました');
+    go('#list');
+  });
+
+  document.getElementById('copy-prompt').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(TRANSCRIBE_PROMPT);
+      toast('依頼文をコピーしました');
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(document.getElementById('prompt-text'));
+      const sel = getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      toast('選択した依頼文をコピーしてください');
+    }
+  });
 }
 
 // ---------- 評価ボタン ----------
@@ -303,7 +419,22 @@ function renderData() {
       <input type="file" id="import" accept="application/json,.json" hidden>
     </div>
     <p class="hint">読み込むと、今のデータは読み込んだ内容に置き換わります。</p>
+    ${
+      data.items.some(isUntouchedSample)
+        ? `<h3>サンプル</h3>
+           <p class="hint">最初から入っている条文のサンプル（番号 0-1・0-2）を、学習記録ごと削除します。</p>
+           <button class="btn btn-danger" id="del-samples">サンプルを削除</button>`
+        : ''
+    }
   `;
+  document.getElementById('del-samples')?.addEventListener('click', () => {
+    const removed = new Set(data.items.filter(isUntouchedSample).map((it) => it.id));
+    data.items = data.items.filter((it) => !removed.has(it.id));
+    for (const id of removed) delete data.states[id];
+    persist();
+    toast('サンプルを削除しました');
+    renderData();
+  });
   document.getElementById('export').addEventListener('click', () => {
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
@@ -339,6 +470,8 @@ function route() {
       return renderList();
     case 'new':
       return renderEdit(null);
+    case 'bulk':
+      return renderBulk();
     case 'edit':
       return renderEdit(id);
     case 'blank':

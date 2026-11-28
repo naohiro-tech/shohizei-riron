@@ -250,6 +250,102 @@ export function compareNo(x, y) {
   return String(x.title).localeCompare(String(y.title), 'ja');
 }
 
+// ---------- まとめて登録 ----------
+
+/**
+ * 次の形式のテキストを理論の一覧にする。
+ *
+ *   # 7-15 仕入税額控除 [A]
+ *   本文……
+ *
+ *   # 7-3 〇〇〇
+ *   本文……
+ *
+ * 見出し行は「#」で始め、番号・タイトル・ランク（[A] [B] [C]、省略すると B）の順に書く。
+ * 返り値: { items: [{ no, title, rank, text }], errors: [文字列] }
+ */
+export function parseBulk(input) {
+  const lines = String(input).replace(/\r\n?/g, '\n').split('\n');
+  const items = [];
+  const errors = [];
+  let cur = null;
+
+  const finish = () => {
+    if (!cur) return;
+    const text = cur.body.join('\n').trim();
+    if (text) items.push({ no: cur.no, title: cur.title, rank: cur.rank, text });
+    else errors.push(`「${cur.no ? cur.no + ' ' : ''}${cur.title}」に本文がありません。`);
+  };
+
+  lines.forEach((line, i) => {
+    const h = line.match(/^\s*[#＃]+\s*(.*)$/);
+    if (h) {
+      finish();
+      cur = { ...parseHeading(h[1]), body: [] };
+      return;
+    }
+    if (!cur) {
+      if (line.trim()) errors.push(`${i + 1}行目: 最初の「#」の見出しより前に本文があります。`);
+      return;
+    }
+    cur.body.push(line);
+  });
+  finish();
+  return { items, errors };
+}
+
+function parseHeading(raw) {
+  let s = raw.normalize('NFKC').trim();
+  let rank = 'B';
+  const r = s.match(/[\[(（【]\s*([ABCabc])\s*[\])）】]\s*$/);
+  if (r) {
+    rank = r[1].toUpperCase();
+    s = s.slice(0, r.index).trim();
+  }
+  const n = s.match(/^((?:第\s*)?\d+(?:\s*[-‐－ー―の]\s*\d+)*)\s*(.*)$/);
+  if (n) {
+    const no = n[1].replace(/^第\s*/, '').replace(/\s*[‐－ー―の]\s*/g, '-').replace(/\s+/g, '');
+    return { no, title: n[2].trim() || `理論 ${no}`, rank };
+  }
+  return { no: '', title: s || '（無題）', rank };
+}
+
+/**
+ * まとめて登録した理論を今の一覧に合わせる。
+ * 同じ番号の理論があれば、mode が 'overwrite' なら本文などを置き換え（学習記録は残す）、'skip' なら追加しない。
+ * 返り値: { items: 新しい一覧, added, updated, skipped }
+ */
+export function mergeItems(existing, incoming, mode = 'overwrite', makeId = defaultId) {
+  const items = existing.map((it) => ({ ...it }));
+  const byNo = new Map(items.filter((it) => it.no).map((it) => [it.no, it]));
+  let added = 0;
+  let updated = 0;
+  let skipped = 0;
+  for (const inc of incoming) {
+    const hit = inc.no ? byNo.get(inc.no) : null;
+    if (hit) {
+      if (mode === 'overwrite') {
+        Object.assign(hit, { title: inc.title, rank: inc.rank, text: inc.text });
+        updated++;
+      } else {
+        skipped++;
+      }
+    } else {
+      const it = { id: makeId(), ...inc };
+      items.push(it);
+      if (it.no) byNo.set(it.no, it);
+      added++;
+    }
+  }
+  return { items, added, updated, skipped };
+}
+
+let idCounter = 0;
+function defaultId() {
+  idCounter += 1;
+  return `t-${Date.now().toString(36)}-${idCounter.toString(36)}`;
+}
+
 // ---------- バックアップ ----------
 
 /** 読み込んだ JSON が正しい形か確かめ、使える形にして返す */
