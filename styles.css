@@ -137,6 +137,7 @@ textarea { font-family: var(--serif); resize: vertical; }
   font: 17px/2.1 var(--serif);
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
   padding: 18px 20px; overflow-wrap: anywhere; letter-spacing: .02em;
+  white-space: pre-wrap; /* 本文の改行（①②や(1)(2)の区切り）をそのまま表示する */
 }
 .hole {
   font: inherit; line-height: 1.5; color: transparent; background: var(--hole);
