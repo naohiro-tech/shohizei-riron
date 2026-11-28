@@ -231,3 +231,73 @@ test('バックアップの読み込みチェック', () => {
   assert.throws(() => validateBackup({}), /items/);
   assert.throws(() => validateBackup({ items: [{ title: 'x' }] }), /本文/);
 });
+
+import {
+  themeLabel,
+  validateGuide,
+  recentCount,
+  totalCount,
+  problemStatus,
+  numberFacts,
+  unitOf,
+  makeNumberQuiz,
+} from '../src/core.js';
+
+test('テーマ名', () => {
+  assert.equal(themeLabel('7'), '7 税額控除等');
+  assert.equal(themeLabel('0'), 'サンプル');
+  assert.equal(themeLabel('12'), 'テーマ12');
+});
+
+test('付録データの読み込み: 関連は両方向に表示される', () => {
+  const g = validateGuide({
+    kind: 'shohizei-guide',
+    latestExam: 75,
+    problems: {
+      '1-3': { title: '非課税', past: 10, recent: [66, 67, 71], related: [{ to: '1-4', why: '非課税と免税の違い' }] },
+      '1-4': { title: '輸出免税等', past: 10, recent: [] },
+    },
+    quizzes: [{ id: 'q1', type: 'choice', questions: [] }, { bad: true }],
+  });
+  assert.deepEqual(g.problems['1-4'].related, [{ to: '1-3', why: '非課税と免税の違い' }]);
+  assert.equal(g.quizzes.length, 1);
+  assert.equal(recentCount(g.problems['1-3'], 75), 3);
+  assert.equal(recentCount(g.problems['1-3'], 75, 5), 1);
+  assert.equal(totalCount(g.problems['1-3']), 13);
+  assert.throws(() => validateGuide({ kind: 'x' }), /付録データ/);
+});
+
+test('問題ごとの学習状況', () => {
+  const items = [{ id: 'a' }, { id: 'b' }];
+  assert.equal(problemStatus(items, {}), 'none');
+  assert.equal(problemStatus(items, { a: { lastGrade: 3 } }), 'doing');
+  assert.equal(problemStatus(items, { a: { lastGrade: 3 }, b: { lastGrade: 2 } }), 'good');
+  assert.equal(problemStatus(items, { a: { lastGrade: 3 }, b: { lastGrade: 1 } }), 'weak');
+});
+
+test('数字クイズ: 数字の穴だけを取り出し、選択肢をそろえる', () => {
+  const items = [
+    { id: 'a', no: '1', title: 't', text: '【2月】を経過した日から【7年間】保存する。\n【事業者】は届け出る。' },
+    { id: 'b', no: '2', title: 't', text: '【1月以内】に提出する。期間は【3年】。' },
+    { id: 'c', no: '3', title: 't', text: '【6月以内】とする。【被相続人の基準期間における課税売上高>1千万円】' },
+  ];
+  const facts = numberFacts(items);
+  assert.deepEqual(facts.map((f) => f.answer), ['2月', '7年間', '1月以内', '3年', '6月以内']);
+  assert.equal(facts[0].prompt, '［　？　］を経過した日から7年間保存する。');
+  assert.equal(unitOf('1千万円以下'), '千万円以下');
+  assert.equal(unitOf('６月以内'), '月以内');
+  const quiz = makeNumberQuiz(facts, 3, 42);
+  assert.equal(quiz.length, 3);
+  for (const q of quiz) {
+    assert.equal(q.choices[q.answerIndex], q.answer);
+    assert.equal(new Set(q.choices).size, q.choices.length);
+  }
+  const monthly = makeNumberQuiz(facts.filter((f) => f.answer === '1月以内' || f.answer === '6月以内'), 1, 1)[0];
+  assert.deepEqual([...monthly.choices].sort(), ['1月以内', '6月以内']);
+});
+
+test('バックアップに付録データも残る', () => {
+  const ok = validateBackup({ items: [], states: {}, guide: { kind: 'shohizei-guide', problems: {} } });
+  assert.equal(ok.guide.kind, 'shohizei-guide');
+  assert.equal(validateBackup({ items: [] }).guide, null);
+});

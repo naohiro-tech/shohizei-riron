@@ -31,7 +31,7 @@ export function stripMarks(text) {
 }
 
 /** 同じ seed なら同じ結果になる乱数 */
-function seededRandom(seed) {
+export function seededRandom(seed) {
   let s = seed >>> 0 || 1;
   return () => {
     s = (s * 1664525 + 1013904223) >>> 0;
@@ -416,5 +416,162 @@ export function validateBackup(data) {
     };
   });
   const states = data.states && typeof data.states === 'object' ? data.states : {};
-  return { version: 1, items, states };
+  let guide = null;
+  if (data.guide) {
+    try {
+      guide = validateGuide(data.guide);
+    } catch {
+      guide = null;
+    }
+  }
+  const quizScores = data.quizScores && typeof data.quizScores === 'object' ? data.quizScores : {};
+  return { version: 1, items, states, guide, quizScores };
+}
+
+// ---------- テーマ名 ----------
+
+/** 理論番号の先頭の数字に対応するテーマ名（消費税法の体系に沿った一般的な分け方） */
+export const THEME_NAMES = {
+  1: '課税の対象',
+  2: '納税義務者',
+  3: '資産の譲渡等の時期',
+  4: '課税期間',
+  5: '納税地',
+  6: '課税標準・税率',
+  7: '税額控除等',
+  8: '申告等',
+  9: '雑則・その他',
+};
+
+/** 絞り込みボタンなどに出すテーマの名前 */
+export function themeLabel(theme) {
+  if (theme === '0') return 'サンプル';
+  return THEME_NAMES[theme] ? `${theme} ${THEME_NAMES[theme]}` : `テーマ${theme}`;
+}
+
+// ---------- 付録データ（出題分析・体系表・関連・クイズ） ----------
+
+/** 読み込んだ付録データを確かめ、使える形にして返す */
+export function validateGuide(g) {
+  if (!g || typeof g !== 'object' || g.kind !== 'shohizei-guide') {
+    throw new Error('付録データのファイルではありません。');
+  }
+  const problems = g.problems && typeof g.problems === 'object' ? g.problems : {};
+  const clean = {};
+  for (const [key, p] of Object.entries(problems)) {
+    if (!p || typeof p !== 'object') continue;
+    clean[key] = {
+      title: String(p.title ?? ''),
+      past: Number(p.past) || 0,
+      recent: Array.isArray(p.recent) ? p.recent.map(Number).filter(Number.isFinite) : [],
+      isNew: Boolean(p.isNew),
+      tips: Array.isArray(p.tips) ? p.tips.map(String) : [],
+      related: Array.isArray(p.related)
+        ? p.related.filter((r) => r && r.to).map((r) => ({ to: String(r.to), why: String(r.why ?? '') }))
+        : [],
+    };
+  }
+  // 関連は片方に書けば両方に表示する
+  for (const [key, p] of Object.entries(clean)) {
+    for (const r of p.related) {
+      const other = clean[r.to];
+      if (other && !other.related.some((x) => x.to === key)) other.related.push({ to: key, why: r.why });
+    }
+  }
+  return {
+    kind: 'shohizei-guide',
+    version: Number(g.version) || 1,
+    latestExam: Number(g.latestExam) || 0,
+    problems: clean,
+    tree: Array.isArray(g.tree) ? g.tree : [],
+    quizzes: Array.isArray(g.quizzes) ? g.quizzes.filter((q) => q && q.id && q.type) : [],
+  };
+}
+
+/** 直近 n 回（最新回を含む）で出題された回数 */
+export function recentCount(meta, latestExam, n = 10) {
+  if (!meta) return 0;
+  return meta.recent.filter((y) => y > latestExam - n && y <= latestExam).length;
+}
+
+/** 通算の出題回数 */
+export function totalCount(meta) {
+  return meta ? meta.past + meta.recent.length : 0;
+}
+
+/**
+ * 問題ごとの学習状況。
+ *   none: 未学習 / weak: ×△が残っている / doing: 学習中 / good: すべて○◎
+ */
+export function problemStatus(items, states) {
+  if (items.length === 0) return 'none';
+  const graded = items.map((it) => states[it.id]?.lastGrade).filter((g) => g !== undefined && g !== null);
+  if (graded.length === 0) return 'none';
+  if (graded.some((g) => g <= 1)) return 'weak';
+  if (graded.length === items.length) return 'good';
+  return 'doing';
+}
+
+// ---------- 数字クイズ（登録した理論から自動で作る） ----------
+
+const HAS_DIGIT = /[0-9０-９]/;
+
+/** 数字を含む穴（例: 【2月】【1千万円以下】）を、その行の文と一緒に取り出す */
+export function numberFacts(items) {
+  const facts = [];
+  for (const it of items) {
+    const lines = String(it.text).split('\n');
+    for (const line of lines) {
+      const segs = parseBlanks(line);
+      segs.forEach((s, i) => {
+        // 式まるごとの長い穴は選択肢にしにくいので除く
+        if (!s.blank || !HAS_DIGIT.test(s.text) || [...s.text].length > 14) return;
+        const prompt = segs.map((x, j) => (j === i ? '［　？　］' : x.text)).join('');
+        facts.push({ itemId: it.id, no: it.no, title: it.title, answer: s.text, prompt });
+      });
+    }
+  }
+  return facts;
+}
+
+/** 数字のあとの単位（例: 「2月以内」→「月以内」）。選択肢を似たものにそろえるのに使う */
+export function unitOf(text) {
+  const s = String(text).normalize('NFKC');
+  const m = s.match(/[0-9][^0-9]*$/);
+  return m ? m[0].slice(1) : s;
+}
+
+/**
+ * 数字クイズを作る。
+ * 返り値: [{ ...fact, choices: [4つ], answerIndex }]
+ */
+export function makeNumberQuiz(facts, count = 10, seed = Date.now()) {
+  const rand = seededRandom(seed);
+  const shuffle = (arr) => {
+    const a = [...arr];
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  };
+  const norm = (s) => String(s).normalize('NFKC');
+  const pool = [...new Set(facts.map((f) => norm(f.answer)))];
+  const seen = new Set();
+  const questions = [];
+  for (const f of shuffle(facts)) {
+    if (questions.length >= count) break;
+    if (seen.has(f.prompt)) continue;
+    const ans = norm(f.answer);
+    const unit = unitOf(ans);
+    const others = pool.filter((p) => p !== ans);
+    const sameUnit = shuffle(others.filter((p) => unitOf(p) === unit));
+    const rest = shuffle(others.filter((p) => unitOf(p) !== unit));
+    const wrong = [...sameUnit, ...rest].slice(0, 3);
+    if (wrong.length < 1) continue;
+    seen.add(f.prompt);
+    const choices = shuffle([ans, ...wrong]);
+    questions.push({ ...f, answer: ans, choices, answerIndex: choices.indexOf(ans) });
+  }
+  return questions;
 }

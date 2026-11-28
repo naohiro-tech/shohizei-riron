@@ -8,12 +8,14 @@ export function load() {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const data = JSON.parse(raw);
-      if (Array.isArray(data.items)) return { version: 1, items: data.items, states: data.states ?? {} };
+      if (Array.isArray(data.items)) {
+        return { version: 1, items: data.items, states: data.states ?? {}, guide: data.guide ?? null, quizScores: data.quizScores ?? {} };
+      }
     }
   } catch {
     // 保存領域が使えない場合はサンプルで始める
   }
-  return { version: 1, items: SAMPLES.map((s) => ({ ...s })), states: {} };
+  return { version: 1, items: SAMPLES.map((s) => ({ ...s })), states: {}, guide: null, quizScores: {} };
 }
 
 export function save(data) {
