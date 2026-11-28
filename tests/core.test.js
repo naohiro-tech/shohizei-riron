@@ -1,0 +1,142 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  parseBlanks,
+  stripMarks,
+  autoBlanks,
+  blanksFor,
+  diffChars,
+  gradeFromScore,
+  addDays,
+  schedule,
+  newState,
+  todayQueue,
+  compareNo,
+  validateBackup,
+} from '../src/core.js';
+
+test('【】の部分が穴になる', () => {
+  const seg = parseBlanks('国内において【事業者】が行った【資産の譲渡等】には消費税を課する。');
+  assert.deepEqual(seg, [
+    { text: '国内において', blank: false },
+    { text: '事業者', blank: true },
+    { text: 'が行った', blank: false },
+    { text: '資産の譲渡等', blank: true },
+    { text: 'には消費税を課する。', blank: false },
+  ]);
+});
+
+test('印を外すと元の文になる', () => {
+  assert.equal(stripMarks('【事業者】は【納税義務】がある。'), '事業者は納税義務がある。');
+});
+
+test('自動穴埋めでも、穴をつなげると元の文に戻る', () => {
+  const text = '事業者は、国内において行った課税資産の譲渡等につき、この法律により、消費税を納める義務がある。';
+  for (const seed of [1, 2, 3, 42]) {
+    const seg = autoBlanks(text, 0.3, seed);
+    assert.equal(seg.map((s) => s.text).join(''), text);
+    assert.ok(seg.some((s) => s.blank), '少なくとも1つは穴がある');
+  }
+});
+
+test('印があれば印を優先する', () => {
+  const seg = blanksFor('【A】とB');
+  assert.equal(seg.filter((s) => s.blank).length, 1);
+});
+
+test('全文書き: 完全一致は100点', () => {
+  const r = diffChars('事業者は消費税を納める。', '事業者は消費税を納める。');
+  assert.equal(r.score, 100);
+  assert.deepEqual(r.ops, [{ type: 'same', text: '事業者は消費税を納める。' }]);
+});
+
+test('全文書き: 空白・改行・全角半角の違いは無視する', () => {
+  const r = diffChars('第５条　事業者は', '第5条\n事業者は');
+  assert.equal(r.score, 100);
+});
+
+test('全文書き: 抜けた語句と余分な語句がわかる', () => {
+  const r = diffChars('国内において事業者が行った', '国内で事業者が行った');
+  const missing = r.ops.filter((o) => o.type === 'missing').map((o) => o.text).join('');
+  const extra = r.ops.filter((o) => o.type === 'extra').map((o) => o.text).join('');
+  assert.equal(missing.length, 4); // 「において」→「で」：4文字不足
+  assert.equal(extra, 'で');
+  assert.ok(r.score < 100 && r.score > 50);
+});
+
+test('全文書き: 条文の「行つた」と入力の「行った」は同じ扱い', () => {
+  assert.equal(diffChars('事業者が行つた資産の譲渡等', '事業者が行った資産の譲渡等').score, 100);
+});
+
+test('全文書き: 白紙は0点', () => {
+  assert.equal(diffChars('事業者は', '').score, 0);
+});
+
+test('一致率から評価の目安', () => {
+  assert.equal(gradeFromScore(100), 3);
+  assert.equal(gradeFromScore(90), 2);
+  assert.equal(gradeFromScore(60), 1);
+  assert.equal(gradeFromScore(10), 0);
+});
+
+test('日付の足し算（月末・年またぎ・うるう年）', () => {
+  assert.equal(addDays('2026-11-30', 1), '2026-12-01');
+  assert.equal(addDays('2026-12-31', 1), '2027-01-01');
+  assert.equal(addDays('2028-02-28', 1), '2028-02-29');
+  assert.equal(addDays('2026-11-28', 0), '2026-11-28');
+});
+
+test('復習スケジュール: ○を続けると間隔が伸びる', () => {
+  let s = newState();
+  const today = '2026-11-28';
+  s = schedule(s, 2, today);
+  assert.equal(s.due, '2026-11-29');
+  s = schedule(s, 2, '2026-11-29');
+  assert.equal(s.due, '2026-12-02');
+  s = schedule(s, 2, '2026-12-02');
+  assert.ok(s.interval > 3);
+  assert.equal(s.history.length, 3);
+});
+
+test('復習スケジュール: ×で今日に戻り、間隔がリセットされる', () => {
+  let s = newState();
+  s = schedule(s, 3, '2026-11-28');
+  s = schedule(s, 3, '2026-11-30');
+  s = schedule(s, 0, '2026-12-05');
+  assert.equal(s.due, '2026-12-05');
+  assert.equal(s.reps, 0);
+  assert.ok(s.ease < 2.4);
+});
+
+test('復習スケジュール: 元の状態を書き換えない', () => {
+  const s0 = newState();
+  schedule(s0, 2, '2026-11-28');
+  assert.equal(s0.history.length, 0);
+});
+
+test('今日やる理論の一覧', () => {
+  const items = [
+    { id: 'a', no: '7-15', title: 'A' },
+    { id: 'b', no: '7-3', title: 'B' },
+    { id: 'c', no: '1-1', title: 'C' },
+  ];
+  const states = {
+    a: { due: '2026-11-27' },
+    b: { due: '2026-12-01' },
+  };
+  const q = todayQueue(items, states, '2026-11-28');
+  assert.deepEqual(q.due.map((i) => i.id), ['a']);
+  assert.deepEqual(q.fresh.map((i) => i.id), ['c']);
+});
+
+test('理論番号は数字として並べる（7-3 は 7-15 より前）', () => {
+  const list = [{ no: '7-15' }, { no: '7-3' }, { no: '10-1' }, { no: '2-1' }].sort(compareNo);
+  assert.deepEqual(list.map((x) => x.no), ['2-1', '7-3', '7-15', '10-1']);
+});
+
+test('バックアップの読み込みチェック', () => {
+  const ok = validateBackup({ items: [{ id: 'x', no: '1-1', title: 't', rank: 'A', text: '本文' }], states: {} });
+  assert.equal(ok.items.length, 1);
+  assert.throws(() => validateBackup({}), /items/);
+  assert.throws(() => validateBackup({ items: [{ title: 'x' }] }), /本文/);
+});

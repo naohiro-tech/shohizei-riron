@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.DS_Store
+# 受験校の理論テキストやバックアップはコミットしない
+*.json.bak
+shohizei-riron-*.json

@@ -1,0 +1,273 @@
+// 画面に依存しない計算ロジック（テスト対象）
+
+// ---------- 穴埋め ----------
+
+/**
+ * 【】で囲まれた部分を穴にする。
+ * 返り値: [{ text, blank }] の配列
+ */
+export function parseBlanks(text) {
+  const segments = [];
+  const re = /【([^【】]+)】/g;
+  let last = 0;
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    if (m.index > last) segments.push({ text: text.slice(last, m.index), blank: false });
+    segments.push({ text: m[1], blank: true });
+    last = re.lastIndex;
+  }
+  if (last < text.length) segments.push({ text: text.slice(last), blank: false });
+  return segments;
+}
+
+/** 【】の印があるか */
+export function hasMarks(text) {
+  return /【[^【】]+】/.test(text);
+}
+
+/** 【】の印を取り除いた本文 */
+export function stripMarks(text) {
+  return text.replace(/【([^【】]+)】/g, '$1');
+}
+
+/** 同じ seed なら同じ結果になる乱数 */
+function seededRandom(seed) {
+  let s = seed >>> 0 || 1;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+/**
+ * 【】の印がない本文から、読点・句点で区切った語句の一部を自動で穴にする。
+ * ratio: 穴にする割合の目安（0〜1）
+ */
+export function autoBlanks(text, ratio = 0.3, seed = 1) {
+  const plain = stripMarks(text);
+  const phrases = plain.split(/(?<=[、。\n])/).filter((p) => p.length > 0);
+  const rand = seededRandom(seed);
+  const segments = [];
+  for (const p of phrases) {
+    // 区切り記号は穴に含めない
+    const m = p.match(/^(.*?)([、。\n]*)$/s);
+    const body = m[1];
+    const tail = m[2];
+    if (body.trim().length >= 4 && rand() < ratio) {
+      segments.push({ text: body, blank: true });
+    } else if (body) {
+      segments.push({ text: body, blank: false });
+    }
+    if (tail) segments.push({ text: tail, blank: false });
+  }
+  // 1つも穴がないときは、いちばん長い語句を穴にする
+  if (!segments.some((s) => s.blank)) {
+    let best = -1;
+    segments.forEach((s, i) => {
+      if (s.text.trim().length >= 2 && (best < 0 || s.text.length > segments[best].text.length)) best = i;
+    });
+    if (best >= 0) segments[best].blank = true;
+  }
+  return mergePlain(segments);
+}
+
+function mergePlain(segments) {
+  const out = [];
+  for (const s of segments) {
+    const prev = out[out.length - 1];
+    if (prev && !prev.blank && !s.blank) prev.text += s.text;
+    else out.push({ ...s });
+  }
+  return out;
+}
+
+/** 穴埋め用の区切りを返す（印があれば印を優先） */
+export function blanksFor(text, seed = 1) {
+  return hasMarks(text) ? parseBlanks(text) : autoBlanks(text, 0.3, seed);
+}
+
+// ---------- 全文書きの答え合わせ ----------
+
+// 法令は「行つた」のように促音・拗音を大きい字で書くため、小さい字は大きい字にそろえて比べる
+const SMALL_KANA = { ぁ: 'あ', ぃ: 'い', ぅ: 'う', ぇ: 'え', ぉ: 'お', っ: 'つ', ゃ: 'や', ゅ: 'ゆ', ょ: 'よ', ゎ: 'わ',
+  ァ: 'ア', ィ: 'イ', ゥ: 'ウ', ェ: 'エ', ォ: 'オ', ッ: 'ツ', ャ: 'ヤ', ュ: 'ユ', ョ: 'ヨ', ヮ: 'ワ' };
+
+/** 比較用に正規化する（空白・改行を除き、全角半角と小さい仮名をそろえる） */
+export function normalizeForCompare(text) {
+  return stripMarks(text)
+    .normalize('NFKC')
+    .replace(/\s+/g, '')
+    .replace(/[ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ]/g, (c) => SMALL_KANA[c]);
+}
+
+/**
+ * 正解と解答を1文字ずつ比べる（最長共通部分列）。
+ * 返り値: { ops: [{ type: 'same'|'missing'|'extra', text }], score: 0〜100 }
+ *   missing = 正解にあるのに書けなかった文字
+ *   extra   = 正解にない余分な文字
+ */
+export function diffChars(expected, actual) {
+  const a = [...normalizeForCompare(expected)];
+  const b = [...normalizeForCompare(actual)];
+  const n = a.length;
+  const m = b.length;
+  if (n === 0) return { ops: m ? [{ type: 'extra', text: b.join('') }] : [], score: m ? 0 : 100 };
+
+  // dp[i][j] = a[i..] と b[j..] の最長共通部分列の長さ
+  const width = m + 1;
+  const dp = new Uint32Array((n + 1) * width);
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      dp[i * width + j] =
+        a[i] === b[j]
+          ? dp[(i + 1) * width + j + 1] + 1
+          : Math.max(dp[(i + 1) * width + j], dp[i * width + j + 1]);
+    }
+  }
+
+  const ops = [];
+  const push = (type, ch) => {
+    const last = ops[ops.length - 1];
+    if (last && last.type === type) last.text += ch;
+    else ops.push({ type, text: ch });
+  };
+  let i = 0;
+  let j = 0;
+  let same = 0;
+  while (i < n && j < m) {
+    if (a[i] === b[j]) {
+      push('same', a[i]);
+      same++;
+      i++;
+      j++;
+    } else if (dp[(i + 1) * width + j] >= dp[i * width + j + 1]) {
+      push('missing', a[i++]);
+    } else {
+      push('extra', b[j++]);
+    }
+  }
+  while (i < n) push('missing', a[i++]);
+  while (j < m) push('extra', b[j++]);
+
+  // 余分な文字も減点する
+  const extra = m - same;
+  const score = Math.max(0, Math.round(((same - extra * 0.5) / n) * 100));
+  return { ops, score: Math.min(100, score) };
+}
+
+/** 一致率から評価の目安を出す（0:× 1:△ 2:○ 3:◎） */
+export function gradeFromScore(score) {
+  if (score >= 95) return 3;
+  if (score >= 80) return 2;
+  if (score >= 50) return 1;
+  return 0;
+}
+
+// ---------- 復習スケジュール ----------
+
+export const GRADES = [
+  { value: 0, mark: '×', label: '書けない' },
+  { value: 1, mark: '△', label: 'うろ覚え' },
+  { value: 2, mark: '○', label: 'だいたい書ける' },
+  { value: 3, mark: '◎', label: '完璧' },
+];
+
+/** 'YYYY-MM-DD' に日数を足す */
+export function addDays(dateStr, days) {
+  const [y, mo, d] = dateStr.split('-').map(Number);
+  const t = new Date(Date.UTC(y, mo - 1, d + days));
+  return t.toISOString().slice(0, 10);
+}
+
+/** 端末の日付を 'YYYY-MM-DD' で返す */
+export function localToday(now = new Date()) {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function newState() {
+  return { reps: 0, interval: 0, ease: 2.3, due: null, lastGrade: null, history: [] };
+}
+
+/**
+ * 評価から次の復習日を決める。
+ *   ×: 今日もう一度（間隔リセット）
+ *   △: 明日
+ *   ○: 1日 → 3日 → 前回の間隔 × 覚えやすさ
+ *   ◎: 2日 → 5日 → 前回の間隔 × 覚えやすさ × 1.3
+ */
+export function schedule(state, grade, today, mode = 'blank', score = null) {
+  const s = { ...newState(), ...state, history: [...(state?.history ?? [])] };
+  let interval;
+  if (grade === 0) {
+    interval = 0;
+    s.reps = 0;
+    s.ease = Math.max(1.3, s.ease - 0.2);
+  } else if (grade === 1) {
+    interval = 1;
+    s.reps = 0;
+    s.ease = Math.max(1.3, s.ease - 0.15);
+  } else if (grade === 2) {
+    interval = s.reps === 0 ? 1 : s.reps === 1 ? 3 : Math.max(s.interval + 1, Math.round(s.interval * s.ease));
+    s.reps += 1;
+  } else {
+    interval = s.reps === 0 ? 2 : s.reps === 1 ? 5 : Math.max(s.interval + 1, Math.round(s.interval * s.ease * 1.3));
+    s.reps += 1;
+    s.ease = Math.min(3.0, s.ease + 0.1);
+  }
+  s.interval = interval;
+  s.due = addDays(today, interval);
+  s.lastGrade = grade;
+  s.history.push({ date: today, grade, mode, ...(score === null ? {} : { score }) });
+  return s;
+}
+
+/** 今日やる理論（期限が今日以前のもの）と、まだ一度も学習していない理論 */
+export function todayQueue(items, states, today) {
+  const due = [];
+  const fresh = [];
+  for (const item of items) {
+    const st = states[item.id];
+    if (!st || !st.due) fresh.push(item);
+    else if (st.due <= today) due.push(item);
+  }
+  due.sort((x, y) => (states[x.id].due < states[y.id].due ? -1 : states[x.id].due > states[y.id].due ? 1 : 0));
+  fresh.sort(compareNo);
+  return { due, fresh };
+}
+
+/** 理論番号（例: 7-15）を数値として並べる */
+export function compareNo(x, y) {
+  const px = String(x.no).split(/[-‐－ー]/).map((v) => parseInt(v, 10));
+  const py = String(y.no).split(/[-‐－ー]/).map((v) => parseInt(v, 10));
+  for (let i = 0; i < Math.max(px.length, py.length); i++) {
+    const a = Number.isNaN(px[i]) || px[i] === undefined ? -1 : px[i];
+    const b = Number.isNaN(py[i]) || py[i] === undefined ? -1 : py[i];
+    if (a !== b) return a - b;
+  }
+  return String(x.title).localeCompare(String(y.title), 'ja');
+}
+
+// ---------- バックアップ ----------
+
+/** 読み込んだ JSON が正しい形か確かめ、使える形にして返す */
+export function validateBackup(data) {
+  if (!data || typeof data !== 'object') throw new Error('ファイルの中身が読み取れません。');
+  if (!Array.isArray(data.items)) throw new Error('理論の一覧（items）が見つかりません。');
+  const items = data.items.map((it, i) => {
+    if (!it || typeof it.text !== 'string' || !it.text.trim()) {
+      throw new Error(`${i + 1}件目の理論に本文がありません。`);
+    }
+    return {
+      id: String(it.id ?? `imp-${i}-${Date.now()}`),
+      no: String(it.no ?? ''),
+      title: String(it.title ?? '（無題）'),
+      rank: ['A', 'B', 'C'].includes(it.rank) ? it.rank : 'B',
+      text: it.text,
+    };
+  });
+  const states = data.states && typeof data.states === 'object' ? data.states : {};
+  return { version: 1, items, states };
+}
