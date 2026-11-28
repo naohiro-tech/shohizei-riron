@@ -250,6 +250,57 @@ export function compareNo(x, y) {
   return String(x.title).localeCompare(String(y.title), 'ja');
 }
 
+// ---------- 絞り込みと問題ごとのまとまり ----------
+
+/** 理論番号の先頭（例: 2-10-3 → '2'）。テーマとして使う */
+export function themeOf(no) {
+  const head = String(no ?? '').split('-')[0];
+  return /^\d+$/.test(head) ? head : '';
+}
+
+/** 理論番号の先頭2つ（例: 2-10-3 → '2-10'）。問題としてまとめるのに使う */
+export function problemOf(no) {
+  const parts = String(no ?? '').split('-').filter(Boolean);
+  if (parts.length === 0) return '';
+  return parts.length >= 2 ? `${parts[0]}-${parts[1]}` : parts[0];
+}
+
+/** タイトルの「〔」より前（例: 課税の対象〔1〕国内取引 → 課税の対象） */
+export function problemTitle(title) {
+  return String(title ?? '').split('〔')[0].trim();
+}
+
+/** 登録されているテーマの一覧（数字の順） */
+export function themesIn(items) {
+  return [...new Set(items.map((it) => themeOf(it.no)).filter(Boolean))].sort((a, b) => a - b);
+}
+
+/** テーマとランクで絞り込む。'all' は絞り込まない */
+export function applyFilter(items, filter = {}) {
+  const theme = filter.theme ?? 'all';
+  const rank = filter.rank ?? 'all';
+  return items.filter(
+    (it) => (theme === 'all' || themeOf(it.no) === theme) && (rank === 'all' || it.rank === rank),
+  );
+}
+
+/** 番号順に並べて、問題（2-10 など）ごとにまとめる */
+export function groupByProblem(items) {
+  const groups = [];
+  const byKey = new Map();
+  for (const it of [...items].sort(compareNo)) {
+    const key = problemOf(it.no) || 'その他';
+    let g = byKey.get(key);
+    if (!g) {
+      g = { key, title: problemTitle(it.title), items: [] };
+      byKey.set(key, g);
+      groups.push(g);
+    }
+    g.items.push(it);
+  }
+  return groups;
+}
+
 // ---------- まとめて登録 ----------
 
 /**
