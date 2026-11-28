@@ -13,7 +13,56 @@ import {
   todayQueue,
   compareNo,
   validateBackup,
+  parseBulk,
+  mergeItems,
 } from '../src/core.js';
+
+test('まとめて登録: 見出しごとに理論に分かれる', () => {
+  const { items, errors } = parseBulk(`# 7-15 仕入税額控除 [A]
+【事業者】が国内において行う課税仕入れ…
+二行目も本文。
+
+# 7-3 調整対象固定資産
+本文B
+
+＃ ２－１ 全角の見出し（C）
+本文C`);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(items, [
+    { no: '7-15', title: '仕入税額控除', rank: 'A', text: '【事業者】が国内において行う課税仕入れ…\n二行目も本文。' },
+    { no: '7-3', title: '調整対象固定資産', rank: 'B', text: '本文B' },
+    { no: '2-1', title: '全角の見出し', rank: 'C', text: '本文C' },
+  ]);
+});
+
+test('まとめて登録: 番号のない見出しと本文のない見出し', () => {
+  const { items, errors } = parseBulk('前置き\n# 番号なしの理論\n本文\n# 1-2 空\n');
+  assert.equal(items.length, 1);
+  assert.deepEqual(items[0], { no: '', title: '番号なしの理論', rank: 'B', text: '本文' });
+  assert.equal(errors.length, 2);
+  assert.match(errors[0], /1行目/);
+  assert.match(errors[1], /1-2 空/);
+});
+
+test('まとめて登録: 同じ番号は上書きかスキップを選べる', () => {
+  let n = 0;
+  const id = () => `new${++n}`;
+  const existing = [{ id: 'a', no: '7-15', title: '旧', rank: 'B', text: '旧本文' }];
+  const incoming = [
+    { no: '7-15', title: '新', rank: 'A', text: '新本文' },
+    { no: '7-3', title: '追加', rank: 'B', text: '本文' },
+  ];
+  const over = mergeItems(existing, incoming, 'overwrite', id);
+  assert.equal(over.updated, 1);
+  assert.equal(over.added, 1);
+  assert.equal(over.items[0].id, 'a', '学習記録とつながる id は変わらない');
+  assert.equal(over.items[0].text, '新本文');
+  assert.equal(existing[0].text, '旧本文', '元の一覧は書き換えない');
+
+  const skip = mergeItems(existing, incoming, 'skip', id);
+  assert.equal(skip.skipped, 1);
+  assert.equal(skip.items[0].text, '旧本文');
+});
 
 test('【】の部分が穴になる', () => {
   const seg = parseBlanks('国内において【事業者】が行った【資産の譲渡等】には消費税を課する。');

@@ -175,6 +175,23 @@ textarea { font-family: var(--serif); resize: vertical; }
 details { margin-top: 12px; }
 summary { cursor: pointer; color: var(--brand); font-size: 14px; margin-bottom: 8px; }
 
+/* まとめて登録 */
+.example {
+  font: 13px/1.7 var(--serif); white-space: pre-wrap; overflow-wrap: anywhere;
+  background: var(--brand-soft); border-radius: 8px; padding: 12px 14px; margin: 0 0 12px;
+}
+.howto { margin: 0 0 16px; }
+.howto ol { padding-left: 1.4em; margin: 0 0 8px; }
+.choice { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 14px 0; display: grid; gap: 6px; }
+.choice legend { font-size: 13px; font-weight: 600; color: var(--ink-soft); padding: 0 4px; }
+.choice label { display: flex; gap: 8px; align-items: center; font-weight: 400; color: var(--ink); font-size: 14px; }
+.choice input { width: auto; }
+#bulk-preview { margin: 0 0 14px; }
+.mini { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 4px; max-height: 16em; overflow-y: auto; }
+.mini li { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; color: var(--ink); }
+.errors { color: var(--shu); padding-left: 1.2em; margin: 6px 0; }
+.more { margin-top: 10px; width: 100%; }
+
 .toast {
   position: fixed; left: 50%; transform: translateX(-50%);
   bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 20;
