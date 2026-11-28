@@ -24,6 +24,8 @@ import {
   numberFacts,
   makeNumberQuiz,
   seededRandom,
+  outlineOf,
+  initialsHint,
 } from './core.js';
 import { load, save } from './storage.js';
 import { SAMPLES } from './samples.js';
@@ -552,6 +554,15 @@ function renderWrite(id) {
       <a class="link" href="#blank-${encodeURIComponent(it.id)}">穴埋めに切り替え</a>
     </div>
     <p class="crumb"><a class="link" href="#prob-${encodeURIComponent(problemOf(it.no))}">問題 ${esc(problemOf(it.no))} のページ（関連・覚え方）›</a> ${freqBadge(problemOf(it.no))}</p>
+    ${recallBox({
+      title: '書く前に思い出す（ヒント）',
+      lead: 'まず何も見ずに、見出しと「誰が・どんなとき・どうなる」を思い浮かべてから書き始めます。詰まったら、ヒントを1つずつ開いてください。',
+      steps: [
+        { label: '趣旨', html: purposeHtml(problemOf(it.no)) },
+        { label: '骨組み（見出し）', html: outlineHtml(it, problemOf(it.no)) },
+        { label: 'キーワードの頭文字', html: `<div class="theory small">${esc(initialsHint(it.text))}</div>` },
+      ],
+    })}
     <p class="hint">本文を見ずに書いてください。空白や改行、全角と半角の違いは採点で無視します。</p>
     <label for="answer" class="sr-only">解答</label>
     <textarea id="answer" rows="10" placeholder="ここに理論を書く"></textarea>
@@ -559,8 +570,8 @@ function renderWrite(id) {
     <div id="result"></div>
     ${relatedHtml(problemOf(it.no), { compact: true })}
   `;
+  bindRecall();
   const answer = document.getElementById('answer');
-  answer.focus();
   document.getElementById('check').addEventListener('click', () => {
     const { ops, score } = diffChars(it.text, answer.value);
     const suggested = gradeFromScore(score);
@@ -575,6 +586,60 @@ function renderWrite(id) {
     bindGrades(it, 'write', score);
     document.getElementById('result').scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
+}
+
+
+// ---------- 書く前に思い出す（ヒントを1段ずつ開く） ----------
+
+function outlineHtml(it, key) {
+  const o = outlineOf(it.text);
+  const name = shortTitle(it, problemName(key));
+  const head = `<div class="ol-title"><span class="no">${esc(it.no)}</span> ${esc(name)}</div>`;
+  if (o.length) {
+    return head + `<ul class="outline">${o.map((x) => `<li class="lv${x.level}">${esc(x.mark)} ${esc(x.text)}</li>`).join('')}</ul>`;
+  }
+  const start = [...stripMarks(it.text)].slice(0, 12).join('');
+  return head + `<p class="hint">見出しのない理論です。書き出し：「${esc(start)}…」</p>`;
+}
+
+/**
+ * ヒントを1段ずつ開く箱。
+ * steps: [{ label, html }]。前の段を開くと次のボタンが出る。
+ */
+function recallBox({ title, lead, steps, open = true }) {
+  const usable = steps.filter((st) => st.html);
+  if (!usable.length) return '';
+  return `
+    <details class="recall" ${open ? 'open' : ''}>
+      <summary>${esc(title)}</summary>
+      <p class="hint">${esc(lead)}</p>
+      ${usable
+        .map(
+          (st, i) => `<div class="recall-step" data-step="${i}" ${i === 0 ? '' : 'hidden'}>
+          <button class="btn recall-btn" type="button">ヒント${i + 1}：${esc(st.label)}を見る</button>
+          <div class="recall-body" hidden>${st.html}</div>
+        </div>`,
+        )
+        .join('')}
+    </details>`;
+}
+
+function bindRecall() {
+  view.querySelectorAll('.recall').forEach((box) => {
+    box.querySelectorAll('.recall-step').forEach((step) =>
+      step.querySelector('.recall-btn').addEventListener('click', (e) => {
+        e.target.hidden = true;
+        step.querySelector('.recall-body').hidden = false;
+        const next = step.nextElementSibling;
+        if (next?.classList.contains('recall-step')) next.hidden = false;
+      }),
+    );
+  });
+}
+
+function purposeHtml(key) {
+  const p = metaOf(key)?.purpose;
+  return p ? `<p>${esc(p)}</p>` : '';
 }
 
 // ---------- 画面: 問題ページ（関連・覚え方・出題状況） ----------
@@ -605,6 +670,20 @@ function renderProblem(key) {
       <span class="status st-${statusOf(key)}">${STATUS_LABEL[statusOf(key)]}</span>
     </div>
     ${examStrip(key)}
+    ${m?.purpose ? `<section class="purpose-box"><h3>この規定の趣旨</h3><p>${esc(m.purpose)}</p></section>` : ''}
+    ${
+      items.length
+        ? recallBox({
+            title: `${key} をまとめて書く前に思い出す`,
+            lead: 'まず何も見ずに、〔1〕〔2〕…の見出しと、それぞれの「誰が・どんなとき・どうなる」を頭の中で並べてみてください。思い出せないところだけ、ヒントを1つずつ開きます。',
+            open: false,
+            steps: [
+              { label: '骨組み（見出し）', html: items.map((it) => outlineHtml(it, key)).join('') },
+              { label: 'キーワードの頭文字', html: items.map((it) => `<div class="ol-title"><span class="no">${esc(it.no)}</span> ${esc(shortTitle(it, problemName(key)))}</div><div class="theory small">${esc(initialsHint(it.text))}</div>`).join('') },
+            ],
+          })
+        : ''
+    }
     ${
       m?.tips?.length
         ? `<section class="tips-box"><h3>覚え方のポイント</h3><ul>${m.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></section>`
@@ -629,6 +708,7 @@ function renderProblem(key) {
     }
     ${relatedHtml(key)}
   `;
+  bindRecall();
 }
 
 // ---------- 画面: 体系表 ----------

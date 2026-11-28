@@ -301,3 +301,34 @@ test('バックアップに付録データも残る', () => {
   assert.equal(ok.guide.kind, 'shohizei-guide');
   assert.equal(validateBackup({ items: [] }).guide, null);
 });
+
+import { outlineOf, initialsHint } from '../src/core.js';
+
+test('骨組み: 見出しだけを階層つきで取り出す', () => {
+  const text = [
+    '(1) 課税の対象（法4①）',
+    '【国内において事業者】が行った【資産の譲渡等】には、【消費税】を【課する】。',
+    '① 資産の譲渡等（法2①八）',
+    '【事業として】行われるものをいう。',
+    '(イ) 【国外事業者】が行う特定仕入れ',
+    '(2) 国内取引の判定（法4③④）',
+    'イ 届出書の提出',
+    '（注1）【非居住者】であって…',
+  ].join('\n');
+  assert.deepEqual(outlineOf(text), [
+    { level: 1, mark: '(1)', text: '課税の対象' },
+    { level: 2, mark: '①', text: '資産の譲渡等' },
+    { level: 1, mark: '(2)', text: '国内取引の判定' },
+    { level: 4, mark: 'イ', text: '届出書の提出' },
+  ]);
+  assert.deepEqual(outlineOf('【事業者】は納める。'), []);
+});
+
+test('頭文字ヒント', () => {
+  assert.equal(initialsHint('【事業者】は【消費税】を納める。'), '事〇〇は消〇〇を納める。');
+});
+
+test('付録データの趣旨', () => {
+  const g = validateGuide({ kind: 'shohizei-guide', problems: { '1-1': { purpose: '広く公平に' } } });
+  assert.equal(g.problems['1-1'].purpose, '広く公平に');
+});
