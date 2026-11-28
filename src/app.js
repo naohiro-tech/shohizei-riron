@@ -14,6 +14,16 @@ import {
   themesIn,
   applyFilter,
   groupByProblem,
+  themeLabel,
+  validateGuide,
+  recentCount,
+  totalCount,
+  problemStatus,
+  problemOf,
+  problemTitle,
+  numberFacts,
+  makeNumberQuiz,
+  seededRandom,
 } from './core.js';
 import { load, save } from './storage.js';
 import { SAMPLES } from './samples.js';
@@ -22,6 +32,7 @@ import { SAMPLES } from './samples.js';
 const isUntouchedSample = (it) => SAMPLES.some((s) => s.id === it.id && s.text === it.text);
 
 let data = load();
+if (!data.quizScores) data.quizScores = {};
 const view = document.getElementById('view');
 
 // ---------- 小さな道具 ----------
@@ -68,11 +79,13 @@ const FILTER_KEY = 'shohizei-riron-filter';
 let filter = (() => {
   try {
     const f = JSON.parse(localStorage.getItem(FILTER_KEY));
-    if (f && typeof f === 'object') return { theme: String(f.theme ?? 'all'), rank: String(f.rank ?? 'all') };
+    if (f && typeof f === 'object') {
+      return { theme: String(f.theme ?? 'all'), rank: String(f.rank ?? 'all'), sort: String(f.sort ?? 'no') };
+    }
   } catch {
     // 読めなければ絞り込みなし
   }
-  return { theme: 'all', rank: 'all' };
+  return { theme: 'all', rank: 'all', sort: 'no' };
 })();
 
 function saveFilter() {
@@ -94,12 +107,20 @@ function filterBar(rerender) {
       <div class="filter-row" role="group" aria-label="範囲">
         <span class="filter-label">範囲</span>
         ${chip('theme', 'all', 'すべて')}
-        ${themes.map((t) => chip('theme', t, t === '0' ? 'サンプル' : `テーマ${t}`)).join('')}
+        ${themes.map((t) => chip('theme', t, themeLabel(t))).join('')}
       </div>
       <div class="filter-row" role="group" aria-label="ランク">
         <span class="filter-label">ランク</span>
         ${chip('rank', 'all', 'すべて')}${chip('rank', 'A', 'A')}${chip('rank', 'B', 'B')}${chip('rank', 'C', 'C')}
       </div>
+      ${
+        data.guide
+          ? `<div class="filter-row" role="group" aria-label="並び順">
+        <span class="filter-label">並び順</span>
+        ${chip('sort', 'no', '番号順')}${chip('sort', 'freq', 'よく出る順')}
+      </div>`
+          : ''
+      }
     </div>`;
   const bind = () =>
     view.querySelectorAll('.chip').forEach((b) =>
@@ -116,6 +137,62 @@ function filterBar(rerender) {
 function shortTitle(it, groupTitle) {
   const t = String(it.title ?? '');
   return groupTitle && t.startsWith(groupTitle) && t.length > groupTitle.length ? t.slice(groupTitle.length) : t;
+}
+
+
+// ---------- 付録データ（出題分析・関連）を使う道具 ----------
+
+const latestExam = () => data.guide?.latestExam || 0;
+const metaOf = (key) => data.guide?.problems?.[key];
+const itemsOfProblem = (key) => data.items.filter((it) => problemOf(it.no) === key).sort(compareNo);
+
+function problemName(key) {
+  const m = metaOf(key);
+  if (m?.title) return m.title;
+  const first = itemsOfProblem(key)[0];
+  return first ? problemTitle(first.title) : '';
+}
+
+/** 直近10回の出題回数のバッジ */
+function freqBadge(key) {
+  const m = metaOf(key);
+  if (!m) return '';
+  const n = recentCount(m, latestExam());
+  if (n === 0 && totalCount(m) === 0) return m.isNew ? '<span class="freq new">新しい規定</span>' : '<span class="freq">出題なし</span>';
+  return `<span class="freq ${n >= 5 ? 'hot' : n >= 2 ? 'warm' : ''}" title="直近10回の出題回数（通算 ${totalCount(m)} 回）">直近${n}回</span>`;
+}
+
+const STATUS_LABEL = { none: '未学習', doing: '学習中', weak: '要復習', good: '定着' };
+
+function statusOf(key) {
+  return problemStatus(itemsOfProblem(key), data.states);
+}
+
+/** 並び順が「よく出る順」なら、問題のまとまりを出題回数の多い順にする */
+function sortGroups(groups) {
+  if (filter.sort !== 'freq' || !data.guide) return groups;
+  const score = (key) => recentCount(metaOf(key), latestExam()) * 100 + totalCount(metaOf(key));
+  return [...groups].sort((a, b) => score(b.key) - score(a.key));
+}
+
+/** 関連する問題の一覧（横断学習用） */
+function relatedHtml(key, { compact = false } = {}) {
+  const m = metaOf(key);
+  if (!m || m.related.length === 0) return '';
+  return `
+    <section class="related">
+      <h3>関連する理論${compact ? '' : '（横断して覚える）'}</h3>
+      <ul>
+        ${m.related
+          .map(
+            (r) => `<li>
+          <a class="pchip st-${statusOf(r.to)}" href="#prob-${encodeURIComponent(r.to)}"><span class="no">${esc(r.to)}</span>${esc(problemName(r.to))}</a>
+          ${r.why ? `<span class="why">${esc(r.why)}</span>` : ''}
+        </li>`,
+          )
+          .join('')}
+      </ul>
+    </section>`;
 }
 
 const isFiltered = () => filter.theme !== 'all' || filter.rank !== 'all';
@@ -145,7 +222,7 @@ function renderToday() {
 
   const studiedToday = Object.values(data.states).filter((s) => s.history?.some((h) => h.date === today)).length;
   const bar = filterBar(renderToday);
-  const groups = groupByProblem(fresh);
+  const groups = sortGroups(groupByProblem(fresh));
   const hiddenNote = (shown, total) =>
     isFiltered() && shown < total ? `<p class="hint">絞り込みで ${total - shown} 件を隠しています。</p>` : '';
 
@@ -165,7 +242,8 @@ function renderToday() {
         ? `<div class="groups">${groups
             .map(
               (g) => `<details class="group" data-key="${esc(g.key)}" ${openGroups.has(g.key) ? 'open' : ''}>
-                <summary><span class="no">${esc(g.key)}</span><span class="group-title">${esc(g.title)}</span><span class="count">${g.items.length}件</span></summary>
+                <summary><span class="no">${esc(g.key)}</span><span class="group-title">${esc(g.title)}</span>${freqBadge(g.key)}<span class="count">${g.items.length}件</span></summary>
+                <a class="link prob-link" href="#prob-${encodeURIComponent(g.key)}">問題ページ（関連・覚え方）›</a>
                 <ul class="list">${g.items.map((it) => row(it, g.title)).join('')}</ul>
               </details>`,
             )
@@ -185,7 +263,7 @@ function renderToday() {
 function renderList() {
   const today = localToday();
   const items = applyFilter(data.items, filter);
-  const groups = groupByProblem(items);
+  const groups = sortGroups(groupByProblem(items));
   const bar = filterBar(renderList);
   view.innerHTML = `
     <div class="head-row">
@@ -203,7 +281,7 @@ function renderList() {
       ${groups
         .map(
           (g) => `<tbody>
-          <tr class="group-row"><th colspan="5" scope="rowgroup"><span class="no">${esc(g.key)}</span> ${esc(g.title)}</th></tr>
+          <tr class="group-row"><th colspan="5" scope="rowgroup"><a href="#prob-${encodeURIComponent(g.key)}"><span class="no">${esc(g.key)}</span> ${esc(g.title)}</a> ${freqBadge(g.key)}</th></tr>
           ${g.items
             .map(
               (it) => `<tr>
@@ -434,6 +512,7 @@ function renderBlank(id) {
       <h2>${esc(it.title)}</h2>
       <a class="link" href="#write-${encodeURIComponent(it.id)}">全文書きに切り替え</a>
     </div>
+    <p class="crumb"><a class="link" href="#prob-${encodeURIComponent(problemOf(it.no))}">問題 ${esc(problemOf(it.no))} のページ（関連・覚え方）›</a> ${freqBadge(problemOf(it.no))}</p>
     <p class="hint">穴をタップすると答えが見えます。頭の中で答えてからタップしてください。</p>
     <div class="theory">${body}</div>
     <div class="study-tools">
@@ -442,6 +521,7 @@ function renderBlank(id) {
     </div>
     <h3>どのくらい覚えていましたか？</h3>
     ${gradeButtons()}
+    ${relatedHtml(problemOf(it.no), { compact: true })}
   `;
   const update = () => {
     const shown = view.querySelectorAll('.hole.shown').length;
@@ -471,11 +551,13 @@ function renderWrite(id) {
       <h2>${esc(it.title)}</h2>
       <a class="link" href="#blank-${encodeURIComponent(it.id)}">穴埋めに切り替え</a>
     </div>
+    <p class="crumb"><a class="link" href="#prob-${encodeURIComponent(problemOf(it.no))}">問題 ${esc(problemOf(it.no))} のページ（関連・覚え方）›</a> ${freqBadge(problemOf(it.no))}</p>
     <p class="hint">本文を見ずに書いてください。空白や改行、全角と半角の違いは採点で無視します。</p>
     <label for="answer" class="sr-only">解答</label>
     <textarea id="answer" rows="10" placeholder="ここに理論を書く"></textarea>
     <div class="study-tools"><button class="btn btn-primary" id="check">答え合わせ</button></div>
     <div id="result"></div>
+    ${relatedHtml(problemOf(it.no), { compact: true })}
   `;
   const answer = document.getElementById('answer');
   answer.focus();
@@ -495,6 +577,364 @@ function renderWrite(id) {
   });
 }
 
+// ---------- 画面: 問題ページ（関連・覚え方・出題状況） ----------
+
+function examStrip(key) {
+  const m = metaOf(key);
+  const last = latestExam();
+  if (!m || !last) return '';
+  const years = Array.from({ length: 10 }, (_, i) => last - 9 + i);
+  return `
+    <div class="exam-strip" aria-label="直近10回の出題">
+      ${years.map((y) => `<span class="${m.recent.includes(y) ? 'hit' : ''}" title="第${y}回${m.recent.includes(y) ? '：出題' : ''}">${y}</span>`).join('')}
+    </div>
+    <p class="hint">直近10回で ${recentCount(m, last)} 回、第${last}回までの通算 ${totalCount(m)} 回出題${m.isNew ? '（新しい規定）' : ''}</p>`;
+}
+
+function renderProblem(key) {
+  const items = itemsOfProblem(key);
+  const m = metaOf(key);
+  if (!items.length && !m) return go('#map');
+  const today = localToday();
+  const theme = key.split('-')[0];
+  view.innerHTML = `
+    <p class="crumb"><a class="link" href="#map">体系表</a> › ${esc(themeLabel(theme))}</p>
+    <div class="study-head">
+      <span class="no">${esc(key)}</span>
+      <h2>${esc(problemName(key))}</h2>
+      <span class="status st-${statusOf(key)}">${STATUS_LABEL[statusOf(key)]}</span>
+    </div>
+    ${examStrip(key)}
+    ${
+      m?.tips?.length
+        ? `<section class="tips-box"><h3>覚え方のポイント</h3><ul>${m.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></section>`
+        : ''
+    }
+    <h3>この問題の理論（${items.length}件）</h3>
+    ${
+      items.length
+        ? `<ul class="list">${items
+            .map(
+              (it) => `<li class="card-row">
+          <div class="row-main"><span class="no">${esc(it.no)}</span><span class="title">${esc(it.title.replace(problemName(key), '') || it.title)}</span>
+            <span class="mark">${lastMark(it.id)}</span><span class="due">${fmtDue(data.states[it.id]?.due, today)}</span></div>
+          <div class="row-actions">
+            <a class="btn" href="#blank-${encodeURIComponent(it.id)}">穴埋め</a>
+            <a class="btn btn-primary" href="#write-${encodeURIComponent(it.id)}">全文書き</a>
+          </div></li>`,
+            )
+            .join('')}</ul>
+          <div class="form-actions spaced"><a class="btn" href="#quiznum-${encodeURIComponent(key)}">この問題の数字クイズ</a></div>`
+        : '<p class="empty">この問題の理論はまだ登録されていません。「まとめて登録」から追加できます。</p>'
+    }
+    ${relatedHtml(key)}
+  `;
+}
+
+// ---------- 画面: 体系表 ----------
+
+function renderMap() {
+  if (!data.guide || data.guide.tree.length === 0) {
+    view.innerHTML = `
+      <h2>体系表</h2>
+      <p class="empty">体系表を表示するには、付録データを読み込んでください。</p>
+      <p><a class="btn btn-primary" href="#data">データ画面へ</a></p>
+      <p><a class="link" href="#tips">理論の覚え方のコツを読む ›</a></p>`;
+    return;
+  }
+  const allKeys = Object.keys(data.guide.problems);
+  const counts = { none: 0, doing: 0, weak: 0, good: 0 };
+  allKeys.forEach((k) => counts[statusOf(k)]++);
+  const chipFor = (key) =>
+    `<a class="pchip st-${statusOf(key)}" href="#prob-${encodeURIComponent(key)}"><span class="no">${esc(key)}</span>${esc(problemName(key))}${freqBadge(key)}</a>`;
+  const node = (n) => `
+    <li>
+      <div class="node-label">${esc(n.label ?? '')}</div>
+      ${n.problems?.length ? `<div class="node-probs">${n.problems.map(chipFor).join('')}</div>` : ''}
+      ${n.children?.length ? `<ul>${n.children.map(node).join('')}</ul>` : ''}
+    </li>`;
+  view.innerHTML = `
+    <div class="head-row"><h2>体系表</h2><a class="link" href="#tips">覚え方のコツ ›</a></div>
+    <p class="hint">問題を押すと、その問題の理論・関連する理論・覚え方のポイントが見られます。色は学習状況です。</p>
+    <div class="legend-row">
+      ${Object.entries(STATUS_LABEL).map(([k, v]) => `<span class="pchip st-${k} static">${v} ${counts[k]}</span>`).join('')}
+    </div>
+    <ul class="tree">${data.guide.tree.map(node).join('')}</ul>
+  `;
+}
+
+// ---------- 画面: 覚え方のコツ ----------
+
+const ADVICE = [
+  {
+    h: '1. 理論は「型」で覚える',
+    p: [
+      '消費税法の理論は、同じ形の文がくり返し出てきます。型を1つ覚えれば、ほかの理論は違うところだけ覚えればすみます。',
+      '届出の型：選択届出書の提出 → 効力（翌課税期間から。事業開始等の課税期間は当期から）→ 不適用届出書 → 2年の制限 → 災害等の特例承認申請。課税事業者の選択（2-2）、課税期間の特例（4-1）、簡易課税（7-11）が同じ型です。',
+      '書類保存の型：「〜の末日の翌日から2月を経過した日から7年間、納税地又は事務所等の所在地に保存しなければならない」。輸出免税、仕入税額控除、貸倒れ、インボイスなどで共通です。',
+      '承継の型：「相続による事業承継があった場合において、被相続人により行われた〜について…相続人が行った〜とみなして…適用する。なお、合併・分割…も同様」。7-5、7-6、7-13〜7-15 で共通です。',
+      '適用除外の型：納税義務の特例は、後ろの特例ほど「前の特例により課税事業者となる場合」が1つずつ増えていきます（2-3 → 2-10）。並び順ごと覚えます。',
+    ],
+  },
+  {
+    h: '2. 「主語・要件・効果」に分けて読む',
+    p: [
+      '1つの理論を「誰が（主語）」「どんなとき（要件）」「どうなる（効果）」に分けて、要件と効果を先に覚えます。全文書きで点を落とすのは、主語のかっこ書き（免税事業者を除く、など）と効果の語尾（〜とみなす、〜できる、〜しなければならない）が多いです。',
+      '語尾は意味が違います。「みなす」「することができる」「しなければならない」「適用しない」を取り違えないように、穴埋めで語尾の穴を重点的に確認してください。',
+    ],
+  },
+  {
+    h: '3. 穴埋め → 全文書き → 間隔をあけて復習',
+    p: [
+      '最初は穴埋めでキーワードと骨組みを入れ、○が付いたら全文書きに進みます。思い出す練習（何も見ないで書く）がいちばん記憶に残ります。',
+      'アプリの復習日は、覚えた度合いに応じて間隔が伸びます。毎日「今日の復習」を空にするのを目標にすると、試験までに自然に回数が積み上がります。',
+      '長い理論（1,000字を超えるもの）は、(1)(2)…の段落ごとに区切って書き、最後に通して書きます。',
+    ],
+  },
+  {
+    h: '4. 数字は横断して覚える',
+    p: [
+      '1千万円（免税点・高額特定資産・新設法人）、5千万円（簡易課税）、5億円（95%ルール・特定新規設立法人）、100万円（調整対象固定資産）など、同じ数字が別の理論に出てきます。クイズの「数字の横断チェック」で並べて確認してください。',
+      '期間（2月以内・4月以内・7年間・2年・3年・15日前）も混ざりやすいところです。数字クイズは登録した理論から自動で作られるので、苦手な範囲に絞ってくり返せます。',
+    ],
+  },
+  {
+    h: '5. 似ている理論は比べて覚える',
+    p: [
+      '非課税と輸出免税、売上げの返還等と仕入れの返還等、新設法人と特定新規設立法人、合併と分割のように、似た理論は違いだけを書き出すと早く覚えられます。問題ページの「関連する理論」から行き来できます。',
+    ],
+  },
+  {
+    h: '6. 出題頻度で配分を決める',
+    p: [
+      '体系表とよく出る順の並び替えで、直近10回によく出ている問題（課税の対象、国内取引の判定、仕入税額控除、定義、非課税、輸出免税等など）を先に仕上げます。',
+      'ただし本試験はランクB・出題のない規定からも出ます。A・頻出を仕上げたら、Bは穴埋めでキーワードだけでも押さえておくと、白紙を避けられます。',
+    ],
+  },
+  {
+    h: '7. 本番を意識した練習',
+    p: [
+      '本試験の理論は「問われていることに、条文の言葉で、項目立てして」答えます。全文書きのときも、(1)(2)などの見出しを付けて書く練習をしておくと、答案の形がすぐに作れます。',
+      '時間を計って書く日も作ってください。1理論を何分で書けるかを知っておくと、本番の時間配分が決めやすくなります。',
+    ],
+  },
+];
+
+function renderTips() {
+  view.innerHTML = `
+    <p class="crumb"><a class="link" href="#map">体系表</a></p>
+    <h2>理論の覚え方のコツ</h2>
+    ${ADVICE.map((a) => `<section class="advice"><h3>${esc(a.h)}</h3>${a.p.map((t) => `<p>${esc(t)}</p>`).join('')}</section>`).join('')}
+  `;
+}
+
+// ---------- 画面: クイズ ----------
+
+function scoreLine(id) {
+  const s = data.quizScores[id];
+  return s ? `<span class="hint">前回 ${s.correct}/${s.total}（${s.date.slice(5).replace('-', '/')}）</span>` : '';
+}
+
+function renderQuizList() {
+  const facts = numberFacts(applyFilter(data.items, filter));
+  const quizzes = data.guide?.quizzes ?? [];
+  view.innerHTML = `
+    <h2>クイズ</h2>
+    <div class="quiz-cards">
+      <a class="quiz-card" href="#quiznum">
+        <b>数字クイズ</b>
+        <span>登録した理論の【 】の中の数字（期間・金額・割合）を4択で答えます。今日・一覧画面の絞り込み（${esc(filter.theme === 'all' ? 'すべて' : themeLabel(filter.theme))}・ランク${esc(filter.rank === 'all' ? 'すべて' : filter.rank)}）に合わせて ${facts.length} 問の中から10問出ます。</span>
+        ${scoreLine('number')}
+      </a>
+      ${quizzes
+        .map(
+          (q) => `<a class="quiz-card" href="#quizg-${encodeURIComponent(q.id)}">
+        <b>${esc(q.title)}</b>
+        <span>${esc(q.description ?? '')}</span>
+        ${scoreLine(q.id)}
+      </a>`,
+        )
+        .join('')}
+    </div>
+    ${quizzes.length ? '' : '<p class="hint">付録データを読み込むと、判定順序・比較・数字の横断チェックなどのクイズが増えます。</p>'}
+  `;
+}
+
+function saveScore(id, correct, total) {
+  data.quizScores[id] = { correct, total, date: localToday() };
+  persist();
+}
+
+/**
+ * 4択クイズを1問ずつ出す。
+ * questions: [{ prompt, choices, answerIndex, explain?, links?: [{href,label}] }]
+ */
+function runChoiceQuiz({ id, title, questions, back }) {
+  let i = 0;
+  let correct = 0;
+  const wrong = [];
+  const show = () => {
+    if (i >= questions.length) return finish();
+    const q = questions[i];
+    view.innerHTML = `
+      <p class="crumb"><a class="link" href="${back}">クイズ一覧</a> › ${esc(title)}</p>
+      <div class="quiz-progress">${i + 1} / ${questions.length}　正解 ${correct}</div>
+      <div class="quiz-q">${esc(q.prompt)}</div>
+      <div class="quiz-choices">${q.choices.map((c, k) => `<button class="qchoice" data-k="${k}">${esc(c)}</button>`).join('')}</div>
+      <div id="feedback"></div>`;
+    view.querySelectorAll('.qchoice').forEach((b) =>
+      b.addEventListener('click', () => {
+        const k = Number(b.dataset.k);
+        const ok = k === q.answerIndex;
+        if (ok) correct++;
+        else wrong.push(q);
+        view.querySelectorAll('.qchoice').forEach((x) => {
+          x.disabled = true;
+          if (Number(x.dataset.k) === q.answerIndex) x.classList.add('right');
+          else if (x === b) x.classList.add('wrong');
+        });
+        document.getElementById('feedback').innerHTML = `
+          <p class="verdict ${ok ? 'ok' : 'ng'}">${ok ? '正解' : `不正解　正解は「${esc(q.choices[q.answerIndex])}」`}</p>
+          ${q.explain ? `<p class="explain">${esc(q.explain)}</p>` : ''}
+          ${q.links?.length ? `<p>${q.links.map((l) => `<a class="link" href="${l.href}">${esc(l.label)} ›</a>`).join('　')}</p>` : ''}
+          <button class="btn btn-primary" id="next">${i + 1 < questions.length ? '次へ' : '結果を見る'}</button>`;
+        document.getElementById('next').addEventListener('click', () => {
+          i++;
+          show();
+        });
+        document.getElementById('next').focus();
+      }),
+    );
+  };
+  const finish = () => {
+    saveScore(id, correct, questions.length);
+    view.innerHTML = `
+      <p class="crumb"><a class="link" href="${back}">クイズ一覧</a> › ${esc(title)}</p>
+      <div class="score"><b>${correct}</b><span>/ ${questions.length} 問正解</span></div>
+      ${
+        wrong.length
+          ? `<h3>まちがえた問題</h3><ul class="wrong-list">${wrong
+              .map(
+                (q) => `<li><p>${esc(q.prompt)}</p><p class="hint">正解：${esc(q.choices[q.answerIndex])}</p>
+                ${q.links?.length ? q.links.map((l) => `<a class="link" href="${l.href}">${esc(l.label)} ›</a>`).join('　') : ''}</li>`,
+              )
+              .join('')}</ul>`
+          : '<p>全問正解です。</p>'
+      }
+      <div class="form-actions spaced"><button class="btn btn-primary" id="again">もう一度</button><a class="btn" href="${back}">クイズ一覧へ</a></div>`;
+    document.getElementById('again').addEventListener('click', () => route());
+  };
+  show();
+}
+
+function renderNumberQuiz(problemKey) {
+  const scope = problemKey ? itemsOfProblem(problemKey) : applyFilter(data.items, filter);
+  const quiz = makeNumberQuiz(numberFacts(scope), 10);
+  if (quiz.length === 0) {
+    view.innerHTML = `<p class="crumb"><a class="link" href="#quiz">クイズ一覧</a></p>
+      <p class="empty">この範囲には、数字を【 】で囲んだ理論がまだありません。</p>`;
+    return;
+  }
+  runChoiceQuiz({
+    id: problemKey ? `number-${problemKey}` : 'number',
+    title: problemKey ? `数字クイズ（${problemKey}）` : '数字クイズ',
+    back: problemKey ? `#prob-${encodeURIComponent(problemKey)}` : '#quiz',
+    questions: quiz.map((q) => ({
+      prompt: `${q.no} ${q.title}\n${q.prompt}`,
+      choices: q.choices,
+      answerIndex: q.answerIndex,
+      links: [
+        { href: `#blank-${encodeURIComponent(q.itemId)}`, label: 'この理論を穴埋めで確認' },
+        { href: `#prob-${encodeURIComponent(problemOf(q.no))}`, label: `問題 ${problemOf(q.no)}` },
+      ],
+    })),
+  });
+}
+
+function refLinks(refs) {
+  return (refs ?? []).map((r) => ({ href: `#prob-${encodeURIComponent(r)}`, label: `${r} ${problemName(r)}` }));
+}
+
+function renderGuideQuiz(id) {
+  const q = data.guide?.quizzes.find((x) => x.id === id);
+  if (!q) return go('#quiz');
+  const rand = seededRandom(Date.now());
+  const shuffle = (arr) => {
+    const a = [...arr];
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  };
+  if (q.type === 'choice') {
+    const questions = shuffle(q.questions ?? []).map((x) => {
+      const order = shuffle(x.choices.map((_, k) => k));
+      return {
+        prompt: x.q,
+        choices: order.map((k) => x.choices[k]),
+        answerIndex: order.indexOf(x.answer ?? 0),
+        explain: x.explain,
+        links: refLinks(x.refs),
+      };
+    });
+    return runChoiceQuiz({ id, title: q.title, questions, back: '#quiz' });
+  }
+  if (q.type === 'order') return runOrderQuiz(q, shuffle);
+  go('#quiz');
+}
+
+/** 正しい順番に並べるクイズ（例: 納税義務の判定順序） */
+function runOrderQuiz(q, shuffle) {
+  const correctOrder = q.items;
+  const pool = shuffle(correctOrder.map((_, k) => k));
+  const picked = [];
+  const draw = () => {
+    view.innerHTML = `
+      <p class="crumb"><a class="link" href="#quiz">クイズ一覧</a> › ${esc(q.title)}</p>
+      <p class="quiz-q">${esc(q.prompt ?? '正しい順番になるように、上から順に押してください。')}</p>
+      <ol class="order-picked">${picked.map((k) => `<li>${esc(correctOrder[k])}</li>`).join('')}</ol>
+      <div class="quiz-choices">${pool
+        .filter((k) => !picked.includes(k))
+        .map((k) => `<button class="qchoice" data-k="${k}">${esc(correctOrder[k])}</button>`)
+        .join('')}</div>
+      <div class="form-actions spaced">
+        <button class="btn" id="undo" ${picked.length ? '' : 'disabled'}>1つ戻す</button>
+        <button class="btn" id="reset" ${picked.length ? '' : 'disabled'}>やり直す</button>
+      </div>`;
+    view.querySelectorAll('.qchoice').forEach((b) =>
+      b.addEventListener('click', () => {
+        picked.push(Number(b.dataset.k));
+        if (picked.length === correctOrder.length) check();
+        else draw();
+      }),
+    );
+    document.getElementById('undo').addEventListener('click', () => {
+      picked.pop();
+      draw();
+    });
+    document.getElementById('reset').addEventListener('click', () => {
+      picked.length = 0;
+      draw();
+    });
+  };
+  const check = () => {
+    const right = picked.filter((k, pos) => k === pos).length;
+    saveScore(q.id, right, correctOrder.length);
+    view.innerHTML = `
+      <p class="crumb"><a class="link" href="#quiz">クイズ一覧</a> › ${esc(q.title)}</p>
+      <div class="score"><b>${right}</b><span>/ ${correctOrder.length} 個の位置が正解</span></div>
+      <ol class="order-result">${picked
+        .map((k, pos) => `<li class="${k === pos ? 'right' : 'wrong'}">${esc(correctOrder[k])}${k === pos ? '' : `<span class="hint">　正しくは：${esc(correctOrder[pos])}</span>`}</li>`)
+        .join('')}</ol>
+      ${q.explain ? `<p class="explain">${esc(q.explain)}</p>` : ''}
+      ${q.refs?.length ? `<p>${refLinks(q.refs).map((l) => `<a class="link" href="${l.href}">${esc(l.label)} ›</a>`).join('　')}</p>` : ''}
+      <div class="form-actions spaced"><button class="btn btn-primary" id="again">もう一度</button><a class="btn" href="#quiz">クイズ一覧へ</a></div>`;
+    document.getElementById('again').addEventListener('click', () => route());
+  };
+  draw();
+}
+
 // ---------- 画面: データ ----------
 
 function renderData() {
@@ -509,6 +949,22 @@ function renderData() {
       <input type="file" id="import" accept="application/json,.json" hidden>
     </div>
     <p class="hint">読み込むと、今のデータは読み込んだ内容に置き換わります。</p>
+    <h3>付録データ（出題分析・体系表・関連・クイズ）</h3>
+    ${
+      data.guide
+        ? `<p class="hint">読み込み済み：${Object.keys(data.guide.problems).length} 問題、クイズ ${data.guide.quizzes.length} 種類（第${data.guide.latestExam}回までの出題分析）</p>`
+        : '<p class="hint">まだ読み込んでいません。付録データのファイル（JSON）を読み込むか、中身を下に貼り付けてください。</p>'
+    }
+    <div class="form-actions">
+      <label class="btn" for="guide-file">付録データのファイルを読み込む</label>
+      <input type="file" id="guide-file" accept="application/json,.json,.txt" hidden>
+      ${data.guide ? '<button class="btn btn-danger" id="guide-del">付録データを外す</button>' : ''}
+    </div>
+    <details class="howto"><summary>中身を貼り付けて読み込む</summary>
+      <label for="guide-text" class="sr-only">付録データ</label>
+      <textarea id="guide-text" rows="5" placeholder='{"kind":"shohizei-guide", …}'></textarea>
+      <div class="form-actions spaced"><button class="btn btn-primary" id="guide-paste">貼り付けた内容を読み込む</button></div>
+    </details>
     ${
       data.items.some(isUntouchedSample)
         ? `<h3>サンプル</h3>
@@ -517,6 +973,33 @@ function renderData() {
         : ''
     }
   `;
+  const loadGuide = (text) => {
+    try {
+      data.guide = validateGuide(JSON.parse(text));
+      persist();
+      toast(`付録データを読み込みました（${Object.keys(data.guide.problems).length} 問題）`);
+      go('#map');
+    } catch (err) {
+      toast(err instanceof SyntaxError ? 'JSON として読み取れませんでした。' : err.message);
+    }
+  };
+  document.getElementById('guide-file').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (file) loadGuide(await file.text());
+  });
+  document.getElementById('guide-paste').addEventListener('click', () => loadGuide(document.getElementById('guide-text').value));
+  let guideArmed = false;
+  document.getElementById('guide-del')?.addEventListener('click', (e) => {
+    if (!guideArmed) {
+      guideArmed = true;
+      e.target.textContent = 'もう一度押すと外します';
+      return;
+    }
+    data.guide = null;
+    persist();
+    toast('付録データを外しました');
+    renderData();
+  });
   document.getElementById('del-samples')?.addEventListener('click', () => {
     const removed = new Set(data.items.filter(isUntouchedSample).map((it) => it.id));
     data.items = data.items.filter((it) => !removed.has(it.id));
@@ -538,6 +1021,7 @@ function renderData() {
     if (!file) return;
     try {
       data = validateBackup(JSON.parse(await file.text()));
+      if (!data.quizScores) data.quizScores = {};
       persist();
       toast(`${data.items.length} 件の理論を読み込みました`);
       go('#list');
@@ -553,7 +1037,8 @@ function route() {
   const h = decodeURIComponent(location.hash.slice(1)) || 'today';
   const [name, ...rest] = h.split('-');
   const id = rest.join('-');
-  document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('active', a.dataset.nav === name));
+  const navName = { prob: 'map', tips: 'map', quiznum: 'quiz', quizg: 'quiz', blank: 'today', write: 'today' }[name] ?? name;
+  document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('active', a.dataset.nav === navName));
   window.scrollTo(0, 0);
   switch (name) {
     case 'list':
@@ -570,6 +1055,18 @@ function route() {
       return renderWrite(id);
     case 'data':
       return renderData();
+    case 'map':
+      return renderMap();
+    case 'prob':
+      return renderProblem(id);
+    case 'tips':
+      return renderTips();
+    case 'quiz':
+      return renderQuizList();
+    case 'quiznum':
+      return renderNumberQuiz(id || null);
+    case 'quizg':
+      return renderGuideQuiz(id);
     default:
       return renderToday();
   }

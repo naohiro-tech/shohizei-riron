@@ -59,11 +59,12 @@ main.inner { padding-block: 20px 80px; }
   padding-top: env(safe-area-inset-top);
 }
 @media (prefers-color-scheme: dark) { .app-header { background: #173A46; } }
-.app-header .inner { display: flex; align-items: center; justify-content: space-between; height: 54px; gap: 12px; }
+.app-header .inner { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; min-height: 54px; gap: 4px 12px; padding-block: 6px; }
 .brand { color: #fff; text-decoration: none; font: 600 18px/1 var(--serif); letter-spacing: .06em; }
 .brand small { font: 500 11px/1 var(--sans); opacity: .75; margin-left: 8px; letter-spacing: .1em; }
 .nav { display: flex; gap: 4px; }
-.nav a { color: #fff; opacity: .78; text-decoration: none; padding: 6px 12px; border-radius: 999px; font-size: 14px; }
+.nav { flex-wrap: wrap; }
+.nav a { color: #fff; opacity: .78; text-decoration: none; padding: 6px 10px; border-radius: 999px; font-size: 14px; }
 .nav a.active { opacity: 1; background: rgba(255, 255, 255, .16); }
 
 h2 { font-size: 17px; margin: 28px 0 12px; text-wrap: balance; }
@@ -233,3 +234,78 @@ summary { cursor: pointer; color: var(--brand); font-size: 14px; margin-bottom: 
   .form-row { grid-template-columns: 1fr 96px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
+
+/* 出題回数・学習状況 */
+.freq { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--hole); color: var(--ink-soft); white-space: nowrap; }
+.freq.warm { background: var(--brand-soft); color: var(--brand); }
+.freq.hot { background: var(--shu-soft); color: var(--shu); }
+.freq.new { background: transparent; border: 1px dashed var(--ink-soft); }
+.prob-link { display: block; margin: 0 14px 8px; }
+.crumb { margin: 4px 0 8px; font-size: 13px; color: var(--ink-soft); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.group-row th a { color: var(--ink); text-decoration: none; }
+.status { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; }
+.st-none { --st: var(--line); }
+.st-doing { --st: var(--brand); }
+.st-weak { --st: var(--shu); }
+.st-good { --st: var(--ok); }
+.status { border: 1px solid var(--st); color: var(--ink); }
+.pchip {
+  display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 10px; border-radius: 8px;
+  background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--st);
+  color: var(--ink); text-decoration: none; font-size: 13px; line-height: 1.4;
+}
+.pchip.static { cursor: default; }
+.pchip:hover:not(.static) { border-color: var(--brand); border-left-color: var(--st); }
+.legend-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 16px; }
+
+/* 体系表 */
+.tree, .tree ul { list-style: none; margin: 0; padding: 0; }
+.tree > li { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 10px; }
+.tree ul { margin-left: 10px; padding-left: 12px; border-left: 2px solid var(--line); }
+.tree li li { margin-top: 8px; }
+.node-label { font-weight: 700; font-size: 14px; }
+.tree > li > .node-label { font-family: var(--serif); font-size: 16px; color: var(--brand); }
+.node-probs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+
+/* 問題ページ */
+.exam-strip { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; margin: 12px 0 4px; }
+.exam-strip span { text-align: center; font-size: 11px; padding: 4px 0; border-radius: 4px; background: var(--hole); color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.exam-strip span.hit { background: var(--shu); color: #fff; font-weight: 700; }
+.tips-box { background: var(--brand-soft); border-radius: var(--radius); padding: 4px 16px 10px; margin: 14px 0; }
+.tips-box ul { margin: 0; padding-left: 1.2em; }
+.tips-box li { margin: 4px 0; }
+.row-main .mark { font-size: 15px; }
+.row-main .due { font-size: 12px; color: var(--ink-soft); }
+.spaced { margin-top: 12px; }
+.related { margin-top: 24px; }
+.related ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.related li { display: grid; gap: 4px; }
+.related .why { font-size: 13px; color: var(--ink-soft); padding-left: 4px; }
+.advice { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 16px 8px; margin-bottom: 10px; }
+.advice h3 { color: var(--brand); }
+
+/* クイズ */
+.quiz-cards { display: grid; gap: 10px; }
+.quiz-card { display: grid; gap: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; color: var(--ink); text-decoration: none; }
+.quiz-card:hover { border-color: var(--brand); }
+.quiz-card b { font-size: 16px; color: var(--brand); }
+.quiz-card span { font-size: 13px; color: var(--ink-soft); }
+.quiz-progress { font-size: 13px; color: var(--ink-soft); font-variant-numeric: tabular-nums; margin: 8px 0; }
+.quiz-q { font: 16px/1.9 var(--serif); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.quiz-choices { display: grid; gap: 8px; margin-top: 12px; }
+.qchoice { text-align: left; font: 15px/1.5 var(--sans); padding: 12px 14px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+.qchoice:hover:not(:disabled) { border-color: var(--brand); }
+.qchoice.right { border: 2px solid var(--ok); background: color-mix(in srgb, var(--ok) 12%, var(--surface)); }
+.qchoice.wrong { border: 2px solid var(--shu); background: var(--shu-soft); }
+.qchoice:disabled { cursor: default; }
+.verdict { font-weight: 700; margin-top: 14px; }
+.verdict.ok { color: var(--ok); }
+.verdict.ng { color: var(--shu); }
+.explain { background: var(--brand-soft); border-radius: 8px; padding: 10px 14px; font-size: 14px; }
+.wrong-list { padding-left: 1.2em; }
+.wrong-list li { margin-bottom: 12px; white-space: pre-wrap; }
+.wrong-list p { margin: 0; }
+.order-picked, .order-result { padding-left: 1.6em; }
+.order-picked li, .order-result li { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.order-result li.right { color: var(--ok); }
+.order-result li.wrong { color: var(--shu); }
