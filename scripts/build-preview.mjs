@@ -10,7 +10,7 @@ const strip = (src) =>
     .replace(/^import[\s\S]*?from\s+['"][^'"]+['"];?\s*$/gm, '')
     .replace(/^export\s+(?=(const|function|let|class))/gm, '');
 
-const js = ['src/core.js', 'src/samples.js', 'src/storage.js', 'src/app.js'].map((p) => strip(read(p))).join('\n');
+const js = ['src/core.js', 'src/samples.js', 'src/storage.js', 'src/characters.js', 'src/app.js'].map((p) => strip(read(p))).join('\n');
 const css = read('styles.css');
 const html = read('index.html');
 const body = html.slice(html.indexOf('<body>') + 6, html.indexOf('</body>')).replace(/<script[^>]*><\/script>/, '');

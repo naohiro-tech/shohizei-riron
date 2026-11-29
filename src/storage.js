@@ -9,13 +9,13 @@ export function load() {
     if (raw) {
       const data = JSON.parse(raw);
       if (Array.isArray(data.items)) {
-        return { version: 1, items: data.items, states: data.states ?? {}, guide: data.guide ?? null, quizScores: data.quizScores ?? {} };
+        return { version: 1, items: data.items, states: data.states ?? {}, guide: data.guide ?? null, quizScores: data.quizScores ?? {}, stats: data.stats ?? { quizCorrect: 0 } };
       }
     }
   } catch {
     // 保存領域が使えない場合はサンプルで始める
   }
-  return { version: 1, items: SAMPLES.map((s) => ({ ...s })), states: {}, guide: null, quizScores: {} };
+  return { version: 1, items: SAMPLES.map((s) => ({ ...s })), states: {}, guide: null, quizScores: {}, stats: { quizCorrect: 0 } };
 }
 
 export function save(data) {

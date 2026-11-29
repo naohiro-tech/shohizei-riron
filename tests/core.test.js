@@ -332,3 +332,30 @@ test('付録データの趣旨', () => {
   const g = validateGuide({ kind: 'shohizei-guide', problems: { '1-1': { purpose: '広く公平に' } } });
   assert.equal(g.problems['1-1'].purpose, '広く公平に');
 });
+
+import { streakDays, expOf, levelOf } from '../src/core.js';
+import { CHARACTERS, SKINS } from '../src/characters.js';
+
+test('連続学習日数', () => {
+  const st = { a: { history: [{ date: '2026-11-27' }, { date: '2026-11-28' }] }, b: { history: [{ date: '2026-11-25' }] } };
+  assert.equal(streakDays(st, '2026-11-28'), 2);
+  assert.equal(streakDays(st, '2026-11-29'), 2, '今日まだでも昨日まで続いていれば数える');
+  assert.equal(streakDays(st, '2026-11-30'), 0);
+  assert.equal(streakDays({}, '2026-11-30'), 0);
+});
+
+test('経験値とレベル', () => {
+  const st = { a: { history: [1, 2, 3] }, b: { history: [1] } };
+  assert.equal(expOf(st, 6), 100);
+  assert.deepEqual(levelOf(0), { level: 1, toNext: 100 });
+  assert.deepEqual(levelOf(250), { level: 3, toNext: 50 });
+});
+
+test('キャラクター：全員が4つの表情とセリフを持つ', () => {
+  const c = { due: 2, first: '1-3', next: '1-1', streak: 3, level: 2, toNext: 40, answer: '7年間', correct: 3, total: 5, tip: 't' };
+  for (const [id, ch] of Object.entries(CHARACTERS)) {
+    for (const e of ['normal', 'happy', 'sad', 'party']) assert.match(ch.draw(e), /^<svg[\s\S]*<\/svg>$/, `${id} ${e}`);
+    for (const k of ['due', 'fresh', 'done', 'right', 'wrong', 'end', 'tip']) assert.ok(ch.say[k](c).length > 0, `${id} ${k}`);
+  }
+  assert.equal(SKINS.length, 5);
+});

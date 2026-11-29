@@ -425,7 +425,8 @@ export function validateBackup(data) {
     }
   }
   const quizScores = data.quizScores && typeof data.quizScores === 'object' ? data.quizScores : {};
-  return { version: 1, items, states, guide, quizScores };
+  const stats = data.stats && typeof data.stats === 'object' ? { quizCorrect: Number(data.stats.quizCorrect) || 0 } : { quizCorrect: 0 };
+  return { version: 1, items, states, guide, quizScores, stats };
 }
 
 // ---------- テーマ名 ----------
@@ -617,4 +618,30 @@ export function initialsHint(text, seed = 1) {
       return chars[0] + '〇'.repeat(Math.max(0, chars.length - 1));
     })
     .join('');
+}
+
+// ---------- 連続学習日数・経験値 ----------
+
+/** 学習した日が今日（今日まだなら昨日）から何日続いているか */
+export function streakDays(states, today) {
+  const days = new Set();
+  for (const s of Object.values(states)) for (const h of s.history ?? []) days.add(h.date);
+  let d = days.has(today) ? today : addDays(today, -1);
+  let n = 0;
+  while (days.has(d)) {
+    n++;
+    d = addDays(d, -1);
+  }
+  return n;
+}
+
+/** 経験値：学習1回 10、クイズ正解1問 10。100 ごとにレベルが上がる */
+export function expOf(states, quizCorrect = 0) {
+  let n = 0;
+  for (const s of Object.values(states)) n += s.history?.length ?? 0;
+  return (n + quizCorrect) * 10;
+}
+
+export function levelOf(exp) {
+  return { level: Math.floor(exp / 100) + 1, toNext: 100 - (exp % 100) };
 }
