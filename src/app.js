@@ -28,6 +28,10 @@ import {
   makeDailyPlan,
   planProgress,
   rangeLabel,
+  countJa,
+  validateSchedule,
+  seedFromSchedule,
+  learnedThisWeek,
   seededRandom,
   outlineOf,
   initialsHint,
@@ -225,7 +229,31 @@ function orderedFresh(today) {
 function ensurePlan(today) {
   if (!data.plan || data.plan.date !== today) {
     const { due } = todayQueue(data.items, data.states, today);
-    data.plan = makeDailyPlan(today, due, orderedFresh(today), prefs.newPerDay);
+    const sched = data.schedule?.days?.[today];
+    if (sched) {
+      // 学習スケジュールのとおり：覚える理論はその日の予定、日曜は今週覚えた理論の全文書き
+      const byNo = new Map(data.items.map((it) => [it.no, it]));
+      const learn = sched.learn.map((no) => byNo.get(no)).filter(Boolean);
+      const weekly = sched.weekly ? learnedThisWeek(data.items, data.states, today) : [];
+      const weeklyIds = weekly.map((it) => it.id);
+      // 前の日の予定で、まだ覚えていない理論（遅れ）も入れる
+      const late = Object.entries(data.schedule.days)
+        .filter(([d]) => d < today)
+        .flatMap(([, v]) => v.learn)
+        .map((no) => byNo.get(no))
+        .filter((it) => it && !data.states[it.id]?.history?.length);
+      const lateIds = late.map((it) => it.id);
+      data.plan = {
+        date: today,
+        fromSchedule: true,
+        weeklyIds,
+        lateIds,
+        dueIds: [...weeklyIds, ...due.map((it) => it.id).filter((id) => !weeklyIds.includes(id))],
+        newIds: [...new Set([...lateIds, ...learn.map((it) => it.id)])].filter((id) => !weeklyIds.includes(id)),
+      };
+    } else {
+      data.plan = makeDailyPlan(today, due, orderedFresh(today), prefs.newPerDay);
+    }
     persist();
   }
   return data.plan;
@@ -234,6 +262,7 @@ function ensurePlan(today) {
 /** 新しく覚える分だけ選び直す（今日もう学習したものは残す） */
 function refillPlan(today) {
   const plan = ensurePlan(today);
+  if (plan.fromSchedule) return;
   const keep = plan.newIds.filter((id) => data.states[id]?.history?.some((h) => h.date === today));
   const add = orderedFresh(today).filter((it) => !keep.includes(it.id)).slice(0, Math.max(0, prefs.newPerDay - keep.length));
   plan.newIds = [...keep, ...add.map((it) => it.id)];
@@ -338,7 +367,19 @@ function renderToday() {
   const pr = planProgress(plan, data.states, today);
   const planDue = plan.dueIds.map(findItem).filter(Boolean);
   const planNew = plan.newIds.map(findItem).filter(Boolean);
-  const planText = [planDue.length ? `復習${planDue.length}つ` : '', planNew.length ? `新しく${rangeLabel(planNew)}` : '']
+  const weeklySet = new Set(plan.weeklyIds ?? []);
+  const nWeekly = planDue.filter((it) => weeklySet.has(it.id)).length;
+  const nReview = planDue.length - nWeekly;
+  const sched = plan.fromSchedule ? data.schedule?.days?.[today] : null;
+  const lateSet = new Set(plan.lateIds ?? []);
+  const planLate = planNew.filter((it) => lateSet.has(it.id));
+  const planFresh = planNew.filter((it) => !lateSet.has(it.id));
+  const planText = [
+    nWeekly ? `今週覚えた理論の全文書き${countJa(nWeekly)}` : '',
+    nReview ? `復習${countJa(nReview)}` : '',
+    planLate.length ? `遅れている${rangeLabel(planLate)}` : '',
+    planFresh.length ? `新しく${rangeLabel(planFresh)}` : '',
+  ]
     .filter(Boolean)
     .join('と、');
   const ch = chara();
@@ -371,12 +412,25 @@ function renderToday() {
       </div>
       <div class="plan-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${pr.total}" aria-valuenow="${pr.done}"><span style="width:${Math.round((pr.done / pr.total) * 100)}%"></span></div>
       <ul class="plan-list">
-        ${planDue.map((it) => planRow(it, '復習')).join('')}
-        ${planNew.map((it) => planRow(it, '新しく')).join('')}
+        ${planDue.map((it) => planRow(it, weeklySet.has(it.id) ? '全文書き' : '復習')).join('')}
+        ${planNew.map((it) => planRow(it, lateSet.has(it.id) ? '遅れ' : '覚える')).join('')}
       </ul>
+      ${
+        sched && (sched.lecture || sched.practice || sched.test)
+          ? `<dl class="plan-notes">
+          ${sched.lecture ? `<dt>講義</dt><dd>${esc(sched.lecture)}</dd>` : ''}
+          ${sched.practice ? `<dt>理論の演習</dt><dd>${esc(sched.practice)}</dd>` : ''}
+          ${sched.test ? `<dt>テスト</dt><dd>${esc(sched.test)}</dd>` : ''}
+        </dl>`
+          : ''
+      }
       <div class="plan-actions">
-        <button class="btn" id="plan-refill" type="button">新しく覚える理論を選び直す</button>
-        <span class="hint">1日に新しく覚える数：${prefs.newPerDay}つ（データ画面で変更）。絞り込みと並び順に合わせて選びます。</span>
+        ${
+          plan.fromSchedule
+            ? '<span class="hint">学習記録シートの日別スケジュールのとおりです。</span>'
+            : `<button class="btn" id="plan-refill" type="button">新しく覚える理論を選び直す</button>
+        <span class="hint">1日に新しく覚える数：${prefs.newPerDay}つ（データ画面で変更）。絞り込みと並び順に合わせて選びます。</span>`
+        }
       </div>
     </section>`
     : '';
@@ -1332,8 +1386,13 @@ function renderData() {
         ? `<p class="hint">読み込み済み：${Object.keys(data.guide.problems).length} 問題、クイズ ${data.guide.quizzes.length} 種類（第${data.guide.latestExam}回までの出題分析）</p>`
         : '<p class="hint">まだ読み込んでいません。付録データのファイル（JSON）を読み込むか、中身を下に貼り付けてください。</p>'
     }
+    ${
+      data.schedule
+        ? `<p class="hint">学習スケジュール：読み込み済み（${Object.keys(data.schedule.days).length}日分、${esc(data.schedule.updated)} 時点）。今日の範囲はこのスケジュールのとおりになります。</p>`
+        : '<p class="hint">学習スケジュール（shohizei-schedule）のファイルも同じボタンで読み込めます。</p>'
+    }
     <div class="form-actions">
-      <label class="btn" for="guide-file">付録データのファイルを読み込む</label>
+      <label class="btn" for="guide-file">付録データ・学習スケジュールを読み込む</label>
       <input type="file" id="guide-file" accept="application/json,.json,.txt" hidden>
       ${data.guide ? '<button class="btn btn-danger" id="guide-del">付録データを外す</button>' : ''}
     </div>
@@ -1375,7 +1434,18 @@ function renderData() {
   );
   const loadGuide = (text) => {
     try {
-      data.guide = validateGuide(JSON.parse(text));
+      const json = JSON.parse(text);
+      if (json?.kind === 'shohizei-schedule') {
+        data.schedule = validateSchedule(json);
+        const r = seedFromSchedule(data.items, data.states, data.schedule.progress);
+        data.states = r.states;
+        data.plan = null;
+        persist();
+        toast(`学習スケジュールを読み込みました（${Object.keys(data.schedule.days).length}日分、復習の記録 ${r.seeded} 件を引き継ぎ）`);
+        go('#today');
+        return;
+      }
+      data.guide = validateGuide(json);
       persist();
       toast(`付録データを読み込みました（${Object.keys(data.guide.problems).length} 問題）`);
       go('#map');

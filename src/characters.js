@@ -1,3 +1,5 @@
+import { countJa } from './core.js';
+
 // マスコットキャラクター（すべてオリジナルの絵。SVG で描く）
 // 表情: normal（ふつう）/ happy（正解）/ sad（まちがい）/ party（おいわい）
 
@@ -231,14 +233,14 @@ export const CHARACTERS = {
     say: {
       greet: { morning: 'おはようにゃ！', day: 'こんにちはにゃ！', evening: 'おかえりにゃ！', night: '夜おそくまでえらいにゃ。' },
       plan: (c) => `今日の範囲は${c.plan}にゃ。いっしょに覚えるにゃ！`,
-      progress: (c) => `いい調子にゃ！${c.done}つ終わって、あと${c.left}つにゃ。`,
+      progress: (c) => `いい調子にゃ！${countJa(c.done)}終わって、あと${countJa(c.left)}にゃ。`,
       finished: {
         morning: (c) => `朝のうちに今日の分ぜんぶ終わったにゃ！${c.streak}日連続にゃ。今日はもう余裕にゃ`,
         day: (c) => `今日の分ぜんぶ終わったにゃ！${c.streak}日連続にゃ。お昼ごはんがおいしいにゃ`,
         evening: (c) => `今日もお疲れさまにゃ！${c.streak}日連続にゃ。花丸あげるにゃ`,
         night: (c) => `今日もお疲れさまにゃ。${c.streak}日連続にゃ。もう寝るにゃ、おやすみにゃ`,
       },
-      due: (c) => `おかえりにゃ！今日の復習はあと${c.due}つ。${c.first}からいくにゃ`,
+      due: (c) => `おかえりにゃ！今日の復習はあと${countJa(c.due)}。${c.first}からいくにゃ`,
       fresh: (c) => `今日の復習はおわってるにゃ。次は${c.next}を覚えるにゃ`,
       done: (c) => `今日の復習ぜんぶ終わったにゃ！${c.streak}日連続にゃ。花丸あげるにゃ`,
       right: (c) => `正解にゃ！「${c.answer}」、ばっちりにゃ`,
@@ -254,7 +256,7 @@ export const CHARACTERS = {
     say: {
       greet: { morning: 'ホッホー、おはよう。', day: 'ホッホー、ごきげんよう。', evening: 'ホッホー、今日もよく来ましたな。', night: 'ホッホー、夜更けまで感心ですな。' },
       plan: (c) => `本日の範囲は${c.plan}。まずは趣旨から思い出してみなさい。`,
-      progress: (c) => `よく進んでおりますな。${c.done}つ済んで、残りは${c.left}つですぞ。`,
+      progress: (c) => `よく進んでおりますな。${countJa(c.done)}済んで、残りは${countJa(c.left)}ですぞ。`,
       finished: {
         morning: (c) => `朝のうちに本日の分を皆済とは見事。${c.streak}日続いておりますな。`,
         day: (c) => `本日の分は皆済ですぞ。${c.streak}日続いておりますな。午後は数字クイズで腕だめしもよろしい。`,
@@ -277,14 +279,14 @@ export const CHARACTERS = {
     say: {
       greet: { morning: 'おはよう！', day: 'こんにちは！', evening: 'おかえり！', night: 'こんばんは。遅くまでがんばってるね。' },
       plan: (c) => `今日の範囲は${c.plan}だよ。一緒にがんばろう。`,
-      progress: (c) => `その調子！${c.done}つ終わって、あと${c.left}つだよ。`,
+      progress: (c) => `その調子！${countJa(c.done)}終わって、あと${countJa(c.left)}だよ。`,
       finished: {
         morning: (c) => `朝のうちに今日の分は全部おわり！${c.streak}日連続だね。今日一日、気持ちよく過ごせるね。`,
         day: (c) => `今日の分は全部おわり！${c.streak}日連続だね。少し休憩してね。`,
         evening: (c) => `今日もお疲れさま！${c.streak}日連続だね。合格に近づいてるよ。`,
         night: (c) => `今日もお疲れさま。${c.streak}日連続だね。今日はゆっくり休んでね、おやすみ。`,
       },
-      due: (c) => `おつかれさま！今日の復習はあと${c.due}つだよ。${c.first}から一緒にやろう。`,
+      due: (c) => `おつかれさま！今日の復習はあと${countJa(c.due)}だよ。${c.first}から一緒にやろう。`,
       fresh: (c) => `今日の復習はばっちり。次は${c.next}を覚えよう。よく出るところだよ。`,
       done: (c) => `今日の復習、全部おわり！${c.streak}日連続だね。合格に近づいてるよ。`,
       right: (c) => `正解！「${c.answer}」、さすがだね。`,
@@ -300,14 +302,14 @@ export const CHARACTERS = {
     say: {
       greet: { morning: 'おはようでやんす！', day: 'こんにちはでやんす！', evening: 'こんばんはでやんす！', night: '夜ふかしでやんすね。' },
       plan: (c) => `今日の範囲は${c.plan}でやんす。メガネを光らせていくでやんす！`,
-      progress: (c) => `順調でやんす！${c.done}つ終わって、あと${c.left}つでやんす。`,
+      progress: (c) => `順調でやんす！${countJa(c.done)}終わって、あと${countJa(c.left)}でやんす。`,
       finished: {
         morning: (c) => `朝から全部終わったでやんす！${c.streak}日連続でやんす。今日はもう勝ちでやんす`,
         day: (c) => `今日の分は全部終わったでやんす！${c.streak}日連続でやんす。おやつにするでやんす`,
         evening: (c) => `今日もお疲れさまでやんす！${c.streak}日連続でやんす。メガネが輝いてるでやんす`,
         night: (c) => `今日もお疲れさまでやんす。${c.streak}日連続でやんす。早く寝るでやんすよ`,
       },
-      due: (c) => `おつかれさまでやんす！今日の復習はあと${c.due}つでやんす。${c.first}からいくでやんす`,
+      due: (c) => `おつかれさまでやんす！今日の復習はあと${countJa(c.due)}でやんす。${c.first}からいくでやんす`,
       fresh: (c) => `今日の復習は終わってるでやんす。次は${c.next}を攻めるでやんす`,
       done: (c) => `復習ぜんぶ終わったでやんす！${c.streak}日連続でやんす。メガネが輝いてるでやんす`,
       right: (c) => `正解でやんす！「${c.answer}」、完璧でやんす`,
