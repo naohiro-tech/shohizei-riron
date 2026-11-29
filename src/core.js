@@ -435,7 +435,8 @@ export function validateBackup(data) {
       schedule = null;
     }
   }
-  return { version: 1, items, states, guide, quizScores, stats, plan, schedule };
+  const mistakes = Array.isArray(data.mistakes) ? data.mistakes.filter((m) => m && m.itemId && Array.isArray(m.types)) : [];
+  return { version: 1, items, states, guide, quizScores, stats, plan, schedule, mistakes };
 }
 
 // ---------- テーマ名 ----------
@@ -857,4 +858,194 @@ export function learnedThisWeek(items, states, today) {
 /** 数を「3つ」「12個」のように言う（10以上は「つ」を使わない） */
 export function countJa(n) {
   return n >= 1 && n <= 9 ? `${n}つ` : `${n}個`;
+}
+
+// ---------- ミスノート（全文書きで書けなかった語句）とクセ分析 ----------
+
+/** ミスの種類（上ほど優先して主な種類にする） */
+export const MISTAKE_TYPES = [
+  { id: 'number', label: '数字・期間', tip: '数字は前後の言葉（「〜を経過した日から」「〜以内」）とセットで覚えます。数字クイズと「数字の横断チェック」で、ほかの理論の数字と並べて確認しましょう。' },
+  { id: 'boundary', label: '以上・以下など', tip: '境目の言葉は意味で覚えます。以上・以下は「その数を含む」、超・未満は「含まない」。どちらかを理由と一緒に言えるようにします。' },
+  { id: 'ending', label: '語尾', tip: '語尾は規定の効果です。「みなす」「することができる」「しなければならない」「適用しない」を、誰の権利か義務かと一緒に覚えます。' },
+  { id: 'conjunction', label: '接続詞', tip: '「又は／若しくは」「及び／並びに」は大きいまとまりと小さいまとまりの区別です。並ぶ順番ごと覚えましょう。' },
+  { id: 'scope', label: '除く・含む', tip: '「〜を除く」「〜を含む」は主語や対象の範囲を決める大事な部分です。何が除かれるのかを先に確認してから書きます。' },
+  { id: 'paren', label: 'かっこ書き', tip: 'かっこの中は抜けやすい部分です。まず骨組み（かっこ外）を書けるようにし、次にかっこ書きを足す2段階で覚えます。' },
+  { id: 'swap', label: '言葉の取り違え', tip: '似た用語と入れ替わっています（例：資産の譲渡等／課税資産の譲渡等）。用語の定義の違いを関連する理論で確認しましょう。' },
+  { id: 'long', label: '長い抜け落ち', tip: '文や項目がまとまって抜けています。「書く前に思い出す」の骨組みヒントで、項目の順番を確認してから書きます。' },
+  { id: 'word', label: '言葉の抜け', tip: '1〜2語の抜けです。穴埋めでその語句を重点的に確認します。' },
+  { id: 'extra', label: '余分な語句', tip: '条文にない言葉を自分で足しています。条文の言い回しどおりに書く練習をしましょう。' },
+];
+
+const ENDING = /(する|しない|される|できる|できない|ならない|なければならない|みなす|いう|限る|とする|ものとする|この限りでない|適用しない|適用されない|免除する|免除されない|控除する|加算する|課さない|課する)$/;
+
+/** ミスの種類を判定する。返り値: [主な種類, …ほかに当てはまる種類] */
+export function classifyMistake({ answer, wrote, before, after }) {
+  const both = `${answer}${wrote}`;
+  const hits = [];
+  if (!answer) return ['extra'];
+  if (/\d/.test(both)) hits.push('number');
+  if (/(以上|以下|超|未満|以内|以後|以前)/.test(both)) hits.push('boundary');
+  if (ENDING.test(answer) && /^。/.test(after)) hits.push('ending');
+  if (/(又は|若しくは|及び|並びに|かつ)/.test(both)) hits.push('conjunction');
+  if (/(除く|除き|含む|含み)/.test(both)) hits.push('scope');
+  const open = (before.match(/（/g) ?? []).length - (before.match(/）/g) ?? []).length;
+  if (open > 0) hits.push('paren');
+  if (wrote) hits.push('swap');
+  if (!wrote && [...answer].length >= 10) hits.push('long');
+  if (!hits.length) hits.push('word');
+  return MISTAKE_TYPES.map((t) => t.id).filter((id) => hits.includes(id));
+}
+
+/**
+ * 全文書きの答え合わせから、ミス（書けなかった語句）を取り出す。
+ * 近いミスは1つにまとめ、【 】のキーワードにかかるときはキーワード全体を答えにする。
+ * 返り値: [{ answer, wrote, before, after, types }]
+ */
+export function extractMistakes(text, actual) {
+  const { ops } = diffChars(text, actual);
+  const E = normalizeForCompare(text);
+  // キーワード（【 】）の位置
+  const keys = [];
+  let pos = 0;
+  for (const seg of parseBlanks(text)) {
+    const n = normalizeForCompare(seg.text);
+    if (seg.blank) keys.push([pos, pos + n.length]);
+    pos += n.length;
+  }
+  const keysOk = pos === E.length;
+  // ミスの位置を集める
+  const events = [];
+  let ei = 0;
+  for (const o of ops) {
+    const len = [...o.text].length;
+    if (o.type === 'same') ei += len;
+    else if (o.type === 'missing') {
+      events.push({ s: ei, e: ei + len });
+      ei += len;
+    } else events.push({ s: ei, e: ei, extra: o.text });
+  }
+  // 3文字以内の間隔はまとめる
+  const spans = [];
+  for (const ev of events) {
+    const last = spans[spans.length - 1];
+    if (last && ev.s - last.e <= 3) last.e = Math.max(last.e, ev.e);
+    else spans.push({ s: ev.s, e: ev.e });
+  }
+  const chars = [...E];
+  // 解答側の文字列を、正解側の範囲 [s, e) について組み立てる
+  const wroteIn = (s, e) => {
+    let i = 0;
+    let out = '';
+    for (const o of ops) {
+      const len = [...o.text].length;
+      if (o.type === 'extra') {
+        if (i >= s && i <= e) out += o.text;
+        continue;
+      }
+      [...o.text].forEach((ch, k) => {
+        if (o.type === 'same' && i + k >= s && i + k < e) out += ch;
+      });
+      i += len;
+    }
+    return out;
+  };
+  return spans.map((sp) => {
+    let { s, e } = sp;
+    if (keysOk && e > s) {
+      for (const [a, b] of keys) if (a < e && b > s && b - a <= 20) { s = Math.min(s, a); e = Math.max(e, b); }
+    }
+    if (e > s && e - s < 2 && e < chars.length) e = Math.min(chars.length, s + 2);
+    const answer = chars.slice(s, e).join('');
+    const wrote = wroteIn(s, e);
+    const before = chars.slice(Math.max(0, s - 15), s).join('');
+    const after = chars.slice(e, e + 15).join('');
+    const m = { answer, wrote: wrote === answer ? '' : wrote, before, after };
+    return { ...m, types: classifyMistake(m) };
+  });
+}
+
+/**
+ * ミスノートに追加する。同じ理論・同じ答えのミスはまとめて回数を数え、段階を最初に戻す。
+ * カードは次の日から出題する（40文字を超える長い抜けと余分な語句は分析だけに使う）。
+ */
+export function addMistakes(notes, item, found, today) {
+  const out = notes.map((n) => ({ ...n }));
+  for (const f of found) {
+    const card = Boolean(f.answer) && [...f.answer].length <= 40;
+    const hit = out.find((n) => n.itemId === item.id && n.answer === f.answer && f.answer);
+    if (hit) {
+      Object.assign(hit, { count: hit.count + 1, stage: 0, next: addDays(today, 1), last: today, wrote: f.wrote || hit.wrote, done: false });
+      continue;
+    }
+    out.push({
+      id: `m-${today}-${out.length}-${Math.random().toString(36).slice(2, 7)}`,
+      itemId: item.id,
+      no: item.no,
+      answer: f.answer,
+      wrote: f.wrote,
+      before: f.before,
+      after: f.after,
+      types: f.types,
+      created: today,
+      last: today,
+      count: 1,
+      stage: 0,
+      next: card ? addDays(today, 1) : null,
+      card,
+      done: !card,
+    });
+  }
+  return out;
+}
+
+/** 今日のミス直し（出題日が来ていて、まだ卒業していないカード） */
+export function dueMistakes(notes, today) {
+  return notes.filter((n) => n.card && !n.done && n.next && n.next <= today);
+}
+
+/** ミス直しの答え合わせ（空白・全角半角・小さい仮名の違いは無視） */
+export function judgeMistake(input, answer) {
+  const a = normalizeForCompare(input);
+  return a.length > 0 && a === normalizeForCompare(answer);
+}
+
+/**
+ * ミス直しの結果を記録する（連続再学習）。
+ *   その日1回目で正解 → 段階が1つ上がり、次は3日後・7日後。3段階で卒業
+ *   1回目でまちがえた → 段階を0に戻し、次の日にもう一度
+ */
+export function applyMistakeResult(note, firstTryCorrect, today) {
+  const n = { ...note, last: today };
+  if (firstTryCorrect) {
+    n.stage += 1;
+    if (n.stage >= 3) {
+      n.done = true;
+      n.next = null;
+    } else n.next = addDays(today, n.stage === 1 ? 3 : 7);
+  } else {
+    n.stage = 0;
+    n.next = addDays(today, 1);
+  }
+  return n;
+}
+
+/** クセ分析：種類ごと・問題ごとの件数（回数で重み付け） */
+export function mistakeStats(notes) {
+  const byType = Object.fromEntries(MISTAKE_TYPES.map((t) => [t.id, 0]));
+  const byProblem = {};
+  let total = 0;
+  for (const n of notes) {
+    const w = n.count ?? 1;
+    total += w;
+    byType[n.types[0]] = (byType[n.types[0]] ?? 0) + w;
+    const key = problemOf(n.no);
+    byProblem[key] = (byProblem[key] ?? 0) + w;
+  }
+  return {
+    total,
+    byType: MISTAKE_TYPES.map((t) => ({ ...t, count: byType[t.id] })).filter((t) => t.count > 0).sort((a, b) => b.count - a.count),
+    byProblem: Object.entries(byProblem).map(([key, count]) => ({ key, count })).sort((a, b) => b.count - a.count),
+    graduated: notes.filter((n) => n.card && n.done).length,
+    active: notes.filter((n) => n.card && !n.done).length,
+  };
 }

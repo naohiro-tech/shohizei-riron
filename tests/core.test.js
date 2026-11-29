@@ -468,3 +468,55 @@ test('数の言い方', () => {
   assert.equal(countJa(3), '3つ');
   assert.equal(countJa(12), '12個');
 });
+
+import { extractMistakes, classifyMistake, addMistakes, dueMistakes, applyMistakeResult, mistakeStats, judgeMistake } from '../src/core.js';
+
+test('ミスの取り出し：キーワード全体を答えにし、前後の文を残す', () => {
+  const text = '【事業者】（【免税事業者】を【除く】。）は、課税期間の末日の翌日から【2月以内】に申告書を提出し【なければならない】。';
+  const actual = '事業者（免税事業者を含む。）は、課税期間の末日の翌日から1月以内に申告書を提出しなければならない。';
+  const ms = extractMistakes(text, actual);
+  const answers = ms.map((m) => m.answer);
+  assert.ok(answers.includes('除く'), answers.join('/'));
+  assert.ok(answers.includes('2月以内'), answers.join('/'));
+  const scope = ms.find((m) => m.answer === '除く');
+  assert.equal(scope.wrote, '含む');
+  assert.equal(scope.types[0], 'scope');
+  const num = ms.find((m) => m.answer === '2月以内');
+  assert.equal(num.types[0], 'number');
+  assert.ok(num.before.endsWith('翌日から'));
+  assert.equal(extractMistakes(text, text.replace(/[【】]/g, '')).length, 0);
+});
+
+test('ミスの種類', () => {
+  assert.equal(classifyMistake({ answer: 'みなす', wrote: '', before: 'ものと', after: '。' })[0], 'ending');
+  assert.equal(classifyMistake({ answer: 'できない', wrote: 'してはならない', before: 'ことが', after: '。' })[0], 'ending');
+  assert.equal(classifyMistake({ answer: '又は', wrote: '及び', before: '', after: '' })[0], 'conjunction');
+  assert.equal(classifyMistake({ answer: '輸出取引等', wrote: '', before: '事業者（', after: '）' })[0], 'paren');
+  assert.equal(classifyMistake({ answer: '', wrote: 'すべての', before: '', after: '' })[0], 'extra');
+  assert.equal(classifyMistake({ answer: '課税資産の譲渡等', wrote: '資産の譲渡等', before: '', after: '' })[0], 'swap');
+});
+
+test('ミスノートと連続再学習', () => {
+  const item = { id: 'a', no: '1-1-1' };
+  const found = [{ answer: '除く', wrote: '含む', before: 'x', after: 'y', types: ['scope'] }, { answer: '', wrote: 'の', before: '', after: '', types: ['extra'] }];
+  let notes = addMistakes([], item, found, '2026-11-29');
+  assert.equal(notes.length, 2);
+  assert.equal(dueMistakes(notes, '2026-11-29').length, 0, '当日は出さない');
+  assert.equal(dueMistakes(notes, '2026-11-30').length, 1, '余分な語句はカードにしない');
+  notes = addMistakes(notes, item, [found[0]], '2026-11-29');
+  assert.equal(notes.find((n) => n.answer === '除く').count, 2);
+  let c = notes.find((n) => n.answer === '除く');
+  c = applyMistakeResult(c, true, '2026-11-30');
+  assert.equal(c.next, '2026-12-03');
+  c = applyMistakeResult(c, false, '2026-12-03');
+  assert.equal(c.stage, 0);
+  assert.equal(c.next, '2026-12-04');
+  c = applyMistakeResult(applyMistakeResult(applyMistakeResult(c, true, '2026-12-04'), true, '2026-12-07'), true, '2026-12-14');
+  assert.equal(c.done, true);
+  const st = mistakeStats(notes);
+  assert.equal(st.total, 3);
+  assert.equal(st.byType[0].id, 'scope');
+  assert.equal(st.byProblem[0].key, '1-1');
+  assert.ok(judgeMistake('２月 以内', '2月以内'));
+  assert.ok(!judgeMistake('', '2月以内'));
+});

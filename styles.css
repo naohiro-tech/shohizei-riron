@@ -510,3 +510,30 @@ html[data-skin="wa"] .m-bubble { border-radius: 2px; }
 .plan-notes { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; margin: 12px 0 0; padding: 10px 12px; background: var(--brand-soft); border-radius: 8px; font-size: 13px; }
 .plan-notes dt { font-weight: 700; color: var(--brand); white-space: nowrap; }
 .plan-notes dd { margin: 0; overflow-wrap: anywhere; }
+
+/* ミスノート・ミス直し・クセ分析 */
+.mistake-box { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 2px 14px 10px; margin: 14px 0; }
+.mistake-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.mistake-list li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.mistake-list li:last-child { border-bottom: none; }
+.mctx { font-family: var(--serif); overflow-wrap: anywhere; min-width: 0; }
+.mctx b.ok { color: var(--shu); background: var(--shu-soft); padding: 0 2px; }
+.mwrote { font-size: 13px; color: var(--ink-soft); text-decoration: line-through; }
+.mtype { font: 700 11px/1 var(--sans); padding: 3px 7px; border-radius: 4px; color: #fff; background: var(--brand); white-space: nowrap; }
+.quiz-q .mtype { margin-right: 4px; }
+.t-number { background: #D9822B; } .t-boundary { background: #C8372D; } .t-ending { background: #7B5EA7; }
+.t-conjunction { background: #2E86AB; } .t-scope { background: #A23B72; } .t-paren { background: #5C7A29; }
+.t-swap { background: #B7791F; } .t-long { background: #4A5568; } .t-word { background: #718096; } .t-extra { background: #9C6B4E; }
+.fix-card { display: grid; gap: 2px; margin: 12px 0; padding: 12px 16px; border-radius: var(--radius); background: var(--shu-soft); border: 1.5px solid var(--shu); color: var(--ink); text-decoration: none; }
+.fix-card b { color: var(--shu); font-size: 16px; }
+.fix-card span { font-size: 13px; color: var(--ink-soft); }
+.bars { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.bars li { display: grid; grid-template-columns: 7.5em minmax(0, 1fr) 2.5em; gap: 8px; align-items: center; font-size: 13px; }
+.bar { height: 12px; background: var(--hole); border-radius: 999px; overflow: hidden; }
+.bar span { display: block; height: 100%; border-radius: 999px; }
+.bar-num { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-soft); }
+.tips-list { display: grid; gap: 4px 0; margin: 8px 0; font-size: 14px; }
+.tips-list dt { font-weight: 700; margin-top: 8px; }
+.tips-list dd { margin: 0; color: var(--ink-soft); }
+.list .pchip { width: 100%; justify-content: flex-start; }
+.pchip .count { margin-left: auto; font-size: 12px; color: var(--ink-soft); }
