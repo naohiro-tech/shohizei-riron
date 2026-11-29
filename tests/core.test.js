@@ -241,6 +241,9 @@ import {
   numberFacts,
   unitOf,
   makeNumberQuiz,
+  numberDistractors,
+  judgeNumberAnswer,
+  normalizeNumberText,
 } from '../src/core.js';
 
 test('テーマ名', () => {
@@ -275,15 +278,18 @@ test('問題ごとの学習状況', () => {
   assert.equal(problemStatus(items, { a: { lastGrade: 3 }, b: { lastGrade: 1 } }), 'weak');
 });
 
-test('数字クイズ: 数字の穴だけを取り出し、選択肢をそろえる', () => {
+test('数字クイズ: 数字の穴だけを取り出し、参照（(2)など）は除く', () => {
   const items = [
     { id: 'a', no: '1', title: 't', text: '【2月】を経過した日から【7年間】保存する。\n【事業者】は届け出る。' },
-    { id: 'b', no: '2', title: 't', text: '【1月以内】に提出する。期間は【3年】。' },
+    { id: 'b', no: '2', title: 't', text: '【1月以内】に提出する。期間は【3年】。【(2)】の場合と【上記(1)】と【①】は除く。' },
     { id: 'c', no: '3', title: 't', text: '【6月以内】とする。【被相続人の基準期間における課税売上高>1千万円】' },
   ];
   const facts = numberFacts(items);
   assert.deepEqual(facts.map((f) => f.answer), ['2月', '7年間', '1月以内', '3年', '6月以内']);
   assert.equal(facts[0].prompt, '［　？　］を経過した日から7年間保存する。');
+  const short = numberFacts([{ id: 'x', no: '9', title: 't', text: '(イ) 3月ごとの期間に短縮する場合\n……【1月1日】以後【3月ごと】に区分した各期間' }]);
+  assert.equal(short[1].prompt, '(イ) 3月ごとの期間に短縮する場合\n……1月1日以後［　？　］に区分した各期間');
+  assert.equal(facts[0].context, '［　？　］を経過した日から7年間保存する。\n事業者は届け出る。');
   assert.equal(unitOf('1千万円以下'), '千万円以下');
   assert.equal(unitOf('６月以内'), '月以内');
   const quiz = makeNumberQuiz(facts, 3, 42);
@@ -292,8 +298,32 @@ test('数字クイズ: 数字の穴だけを取り出し、選択肢をそろえ
     assert.equal(q.choices[q.answerIndex], q.answer);
     assert.equal(new Set(q.choices).size, q.choices.length);
   }
-  const monthly = makeNumberQuiz(facts.filter((f) => f.answer === '1月以内' || f.answer === '6月以内'), 1, 1)[0];
-  assert.deepEqual([...monthly.choices].sort(), ['1月以内', '6月以内']);
+});
+
+test('数字クイズ: 間違いの選択肢は同じ形で紛らわしいもの', () => {
+  const d = numberDistractors('1千万円以下', [], () => 0.3);
+  assert.equal(d.length, 3);
+  assert.ok(d.includes('1千万円未満'), '以下⇔未満の入れ替え');
+  for (const x of d) assert.match(x, /千万円/);
+  const m = numberDistractors('2月以内', [], () => 0.3);
+  assert.ok(m.every((x) => /^\d+月/.test(x)));
+  assert.ok(!m.includes('2月以内'));
+});
+
+test('記述の答え合わせ: 表記ゆれは正解、以上・以下の違いは不正解', () => {
+  assert.equal(judgeNumberAnswer('１千万円以下', '1千万円以下'), 'right');
+  assert.equal(judgeNumberAnswer('1000万円以下', '1千万円以下'), 'right');
+  assert.equal(judgeNumberAnswer('一千万円以下', '1千万円以下'), 'right');
+  assert.equal(judgeNumberAnswer('10,000,000円以下', '1千万円以下'), 'right');
+  assert.equal(judgeNumberAnswer('5億円', '5億円'), 'right');
+  assert.equal(judgeNumberAnswer('7年', '7年間'), 'close');
+  assert.equal(judgeNumberAnswer('1千万円以上', '1千万円以下'), 'wrong');
+  assert.equal(judgeNumberAnswer('1千万円未満', '1千万円以下'), 'wrong');
+  assert.equal(judgeNumberAnswer('3年', '2年'), 'wrong');
+  assert.equal(judgeNumberAnswer('', '2年'), 'wrong');
+  assert.equal(normalizeNumberText('2月 以内'), '2月以内');
+  assert.equal(judgeNumberAnswer('1千万円超', '＞1千万円'), 'close');
+  assert.equal(judgeNumberAnswer('1千万円以上', '＞1千万円'), 'wrong');
 });
 
 test('バックアップに付録データも残る', () => {
