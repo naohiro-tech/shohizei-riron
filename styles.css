@@ -478,3 +478,10 @@ html[data-skin="wa"] .qchoice.right { border: 2px solid #2F6B4F; }
 html[data-skin="game"] .m-bubble { font-family: ui-monospace, Menlo, monospace; box-shadow: 0 0 12px rgba(92,242,255,.25); }
 html[data-skin="pop"] .m-bubble { border-width: 2px; box-shadow: 0 4px 0 #F1DFC4; }
 html[data-skin="wa"] .m-bubble { border-radius: 2px; }
+
+/* 数字クイズ（記述） */
+.mode-row { margin: 4px 0 8px; }
+.q-context { margin: 8px 0 4px; }
+.q-context summary { font-size: 13px; }
+.write-answer { display: grid; gap: 10px; margin-top: 12px; }
+.write-answer input { font-size: 18px; padding: 12px 14px; }

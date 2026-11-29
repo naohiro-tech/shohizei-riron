@@ -518,22 +518,105 @@ export function problemStatus(items, states) {
 
 const HAS_DIGIT = /[0-9０-９]/;
 
-/** 数字を含む穴（例: 【2月】【1千万円以下】）を、その行の文と一緒に取り出す */
+/** 「(2)」「〔1〕」「①」「(イ)」「上記(1)」のような参照は、数字の問題にならないので除く */
+const REFERENCE = /^(上記)?\s*([(（]\s*[0-9０-９イロハニホヘ]+\s*[)）]|〔[0-9０-９]+〕|[①-⑳])/;
+
+/**
+ * 数字を含む穴（例: 【2月】【1千万円以下】）を取り出す。
+ * prompt: その行（答えの穴を［　？　］にしたもの）
+ * context: 理論全体（答えの穴だけ隠し、ほかの【 】は外したもの）
+ */
 export function numberFacts(items) {
   const facts = [];
   for (const it of items) {
     const lines = String(it.text).split('\n');
-    for (const line of lines) {
+    lines.forEach((line, li) => {
       const segs = parseBlanks(line);
       segs.forEach((s, i) => {
-        // 式まるごとの長い穴は選択肢にしにくいので除く
-        if (!s.blank || !HAS_DIGIT.test(s.text) || [...s.text].length > 14) return;
-        const prompt = segs.map((x, j) => (j === i ? '［　？　］' : x.text)).join('');
-        facts.push({ itemId: it.id, no: it.no, title: it.title, answer: s.text, prompt });
+        const len = [...s.text].length;
+        // 式まるごとの長い穴と、参照だけの穴は除く
+        if (!s.blank || !HAS_DIGIT.test(s.text) || len > 14 || REFERENCE.test(s.text.trim())) return;
+        const line = segs.map((x, j) => (j === i ? '［　？　］' : x.text)).join('');
+        const context = lines.map((l, j) => (j === li ? line : stripMarks(l))).join('\n');
+        // 短い行や「……」で始まる行は、それだけでは答えられないので前の行も見せる
+        const short = [...stripMarks(line)].length < 30 || /^[…・]/.test(line.trim());
+        const prompt = short && li > 0 ? `${stripMarks(lines[li - 1])}\n${line}` : line;
+        facts.push({ itemId: it.id, no: it.no, title: it.title, answer: s.text, prompt, context });
       });
-    }
+    });
   }
   return facts;
+}
+
+const KANJI_DIGIT = { 〇: '0', 一: '1', 二: '2', 三: '3', 四: '4', 五: '5', 六: '6', 七: '7', 八: '8', 九: '9' };
+
+/**
+ * 記述の答えを比べやすい形にする。
+ *   全角半角・空白・カンマをそろえ、漢数字を数字に、「1千万」「1000万」を同じ数にする
+ */
+export function normalizeNumberText(text) {
+  let s = String(text).normalize('NFKC').replace(/[\s,、]/g, '').replace(/[〇一二三四五六七八九]/g, (c) => KANJI_DIGIT[c]);
+  // 記号は言葉にそろえる（>1千万円 と 1千万円超 を同じ意味として比べる）
+  s = s.replace(/≧/g, '以上').replace(/≦/g, '以下').replace(/>/g, '超').replace(/</g, '未満');
+  s = s.replace(/十/g, (m, i) => (/\d/.test(s[i - 1] ?? '') ? '' : '1')); // 「十」は 10 として扱う簡易処理
+  return s.replace(/(\d+(?:\.\d+)?)(千|百)?(万|億)?(?=\D|$)/g, (m, n, small, big) => {
+    if (!small && !big) return m;
+    const v = Number(n) * (small === '千' ? 1000 : small === '百' ? 100 : 1) * (big === '億' ? 1e8 : big === '万' ? 1e4 : 1);
+    return String(v);
+  });
+}
+
+const QUALIFIERS = ['以上', '以下', '超', '未満', '以内', '以後', '以前', '前', '後', '経過'];
+const qualifiersOf = (s) => QUALIFIERS.filter((q) => s.includes(q)).sort().join('|');
+const numbersOf = (s) => (s.match(/\d+(?:\.\d+)?/g) ?? []).join('|');
+
+/**
+ * 記述の答え合わせ。
+ *   right: 表記ゆれを除いて一致
+ *   close: 数字と「以上・以下・超・未満・以内」などは合っていて、言い回しだけが違う（例: 7年 と 7年間）
+ *   wrong: それ以外
+ */
+export function judgeNumberAnswer(input, answer) {
+  const a = normalizeNumberText(input);
+  const b = normalizeNumberText(answer);
+  if (!a) return 'wrong';
+  if (a === b) return 'right';
+  if (numbersOf(a) && numbersOf(a) === numbersOf(b) && qualifiersOf(a) === qualifiersOf(b)) return 'close';
+  return 'wrong';
+}
+
+const SWAPS = [['以上', '超'], ['以下', '未満'], ['以内', '以上'], ['以前', '以後']];
+const COMMON_NUMBERS = [1, 2, 3, 4, 5, 6, 7, 10, 15, 24, 30, 50, 100];
+
+/** 4択の間違いの選択肢：数字を少しずらしたものと、「以上⇔超」「以下⇔未満」を入れ替えたもの */
+export function numberDistractors(answer, pool = [], rand = Math.random) {
+  const ans = String(answer).normalize('NFKC');
+  const out = new Set();
+  for (const [a, b] of SWAPS) {
+    if (ans.includes(a)) out.add(ans.replace(a, b));
+    else if (ans.includes(b)) out.add(ans.replace(b, a));
+    if (out.size) break;
+  }
+  const m = ans.match(/\d+(?:\.\d+)?/);
+  if (m) {
+    const n = Number(m[0]);
+    const cands = [n - 1, n + 1, n * 2, n / 2, ...COMMON_NUMBERS]
+      .filter((v) => v > 0 && v !== n && Number.isInteger(v) === Number.isInteger(n))
+      .sort(() => rand() - 0.5);
+    // 近い数を優先する
+    cands.sort((x, y) => Math.abs(Math.log(x / n)) - Math.abs(Math.log(y / n)) + (rand() - 0.5) * 0.6);
+    for (const v of cands) {
+      if (out.size >= 3) break;
+      out.add(ans.slice(0, m.index) + String(v) + ans.slice(m.index + m[0].length));
+    }
+  }
+  for (const p of pool) {
+    if (out.size >= 3) break;
+    const q = String(p).normalize('NFKC');
+    if (q !== ans && unitOf(q) === unitOf(ans)) out.add(q);
+  }
+  out.delete(ans);
+  return [...out].slice(0, 3);
 }
 
 /** 数字のあとの単位（例: 「2月以内」→「月以内」）。選択肢を似たものにそろえるのに使う */
@@ -545,7 +628,7 @@ export function unitOf(text) {
 
 /**
  * 数字クイズを作る。
- * 返り値: [{ ...fact, choices: [4つ], answerIndex }]
+ * 返り値: [{ ...fact, choices: [4つ], answerIndex }]（記述で使うときは choices を使わない）
  */
 export function makeNumberQuiz(facts, count = 10, seed = Date.now()) {
   const rand = seededRandom(seed);
@@ -558,18 +641,14 @@ export function makeNumberQuiz(facts, count = 10, seed = Date.now()) {
     return a;
   };
   const norm = (s) => String(s).normalize('NFKC');
-  const pool = [...new Set(facts.map((f) => norm(f.answer)))];
+  const pool = shuffle([...new Set(facts.map((f) => norm(f.answer)))]);
   const seen = new Set();
   const questions = [];
   for (const f of shuffle(facts)) {
     if (questions.length >= count) break;
     if (seen.has(f.prompt)) continue;
     const ans = norm(f.answer);
-    const unit = unitOf(ans);
-    const others = pool.filter((p) => p !== ans);
-    const sameUnit = shuffle(others.filter((p) => unitOf(p) === unit));
-    const rest = shuffle(others.filter((p) => unitOf(p) !== unit));
-    const wrong = [...sameUnit, ...rest].slice(0, 3);
+    const wrong = numberDistractors(ans, pool, rand);
     if (wrong.length < 1) continue;
     seen.add(f.prompt);
     const choices = shuffle([ans, ...wrong]);

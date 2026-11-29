@@ -23,6 +23,7 @@ import {
   problemTitle,
   numberFacts,
   makeNumberQuiz,
+  judgeNumberAnswer,
   seededRandom,
   outlineOf,
   initialsHint,
@@ -154,11 +155,13 @@ const PREF_KEY = 'shohizei-riron-prefs';
 const prefs = (() => {
   try {
     const p = JSON.parse(localStorage.getItem(PREF_KEY));
-    if (p && typeof p === 'object') return { skin: String(p.skin ?? 'shittori'), chara: String(p.chara ?? 'senpai') };
+    if (p && typeof p === 'object') {
+      return { skin: String(p.skin ?? 'shittori'), chara: String(p.chara ?? 'senpai'), quizMode: p.quizMode === 'choice' ? 'choice' : 'write' };
+    }
   } catch {
     // 読めなければ初期設定
   }
-  return { skin: 'shittori', chara: 'senpai' };
+  return { skin: 'shittori', chara: 'senpai', quizMode: 'write' };
 })();
 
 function savePrefs() {
@@ -884,7 +887,7 @@ function renderQuizList() {
     <div class="quiz-cards">
       <a class="quiz-card" href="#quiznum">
         <b>数字クイズ</b>
-        <span>登録した理論の【 】の中の数字（期間・金額・割合）を4択で答えます。今日・一覧画面の絞り込み（${esc(filter.theme === 'all' ? 'すべて' : themeLabel(filter.theme))}・ランク${esc(filter.rank === 'all' ? 'すべて' : filter.rank)}）に合わせて ${facts.length} 問の中から10問出ます。</span>
+        <span>登録した理論の【 】の中の数字（期間・金額・割合）を、記述か4択で答えます。今日・一覧画面の絞り込み（${esc(filter.theme === 'all' ? 'すべて' : themeLabel(filter.theme))}・ランク${esc(filter.rank === 'all' ? 'すべて' : filter.rank)}）に合わせて ${facts.length} 問の中から10問出ます。</span>
         ${scoreLine('number')}
       </a>
       ${quizzes
@@ -910,7 +913,13 @@ function saveScore(id, correct, total) {
  * 4択クイズを1問ずつ出す。
  * questions: [{ prompt, choices, answerIndex, explain?, links?: [{href,label}] }]
  */
-function runChoiceQuiz({ id, title, questions, back }) {
+function contextHtml(q) {
+  return q.context
+    ? `<details class="q-context"><summary>理論全体を見る（答えは隠してあります）</summary><div class="theory small">${esc(q.context)}</div></details>`
+    : '';
+}
+
+function runChoiceQuiz({ id, title, questions, back, header = '' }) {
   let i = 0;
   let correct = 0;
   const wrong = [];
@@ -919,10 +928,13 @@ function runChoiceQuiz({ id, title, questions, back }) {
     const q = questions[i];
     view.innerHTML = `
       <p class="crumb"><a class="link" href="${back}">クイズ一覧</a> › ${esc(title)}</p>
+      ${header}
       <div class="quiz-progress">${i + 1} / ${questions.length}　正解 ${correct}</div>
       <div class="quiz-q">${esc(q.prompt)}</div>
+      ${contextHtml(q)}
       <div class="quiz-choices">${q.choices.map((c, k) => `<button class="qchoice" data-k="${k}">${esc(c)}</button>`).join('')}</div>
       <div id="feedback"></div>`;
+    bindModeChips();
     view.querySelectorAll('.qchoice').forEach((b) =>
       b.addEventListener('click', () => {
         const k = Number(b.dataset.k);
@@ -974,6 +986,22 @@ function runChoiceQuiz({ id, title, questions, back }) {
   show();
 }
 
+function modeChips() {
+  const chip = (v, label) => `<button type="button" class="chip mode-chip" data-mode="${v}" aria-pressed="${prefs.quizMode === v}">${label}</button>`;
+  return `<div class="filter-row mode-row" role="group" aria-label="答え方"><span class="filter-label">答え方</span>${chip('write', '記述で答える')}${chip('choice', '4択で答える')}</div>`;
+}
+
+function bindModeChips() {
+  view.querySelectorAll('.mode-chip').forEach((b) =>
+    b.addEventListener('click', () => {
+      if (prefs.quizMode === b.dataset.mode) return;
+      prefs.quizMode = b.dataset.mode;
+      savePrefs();
+      route();
+    }),
+  );
+}
+
 function renderNumberQuiz(problemKey) {
   const scope = problemKey ? itemsOfProblem(problemKey) : applyFilter(data.items, filter);
   const quiz = makeNumberQuiz(numberFacts(scope), 10);
@@ -982,12 +1010,15 @@ function renderNumberQuiz(problemKey) {
       <p class="empty">この範囲には、数字を【 】で囲んだ理論がまだありません。</p>`;
     return;
   }
-  runChoiceQuiz({
+  const opts = {
     id: problemKey ? `number-${problemKey}` : 'number',
     title: problemKey ? `数字クイズ（${problemKey}）` : '数字クイズ',
     back: problemKey ? `#prob-${encodeURIComponent(problemKey)}` : '#quiz',
+    header: modeChips(),
     questions: quiz.map((q) => ({
       prompt: `${q.no} ${q.title}\n${q.prompt}`,
+      context: q.context,
+      answer: q.answer,
       choices: q.choices,
       answerIndex: q.answerIndex,
       links: [
@@ -995,7 +1026,85 @@ function renderNumberQuiz(problemKey) {
         { href: `#prob-${encodeURIComponent(problemOf(q.no))}`, label: `問題 ${problemOf(q.no)}` },
       ],
     })),
-  });
+  };
+  if (prefs.quizMode === 'choice') runChoiceQuiz(opts);
+  else runWriteQuiz(opts);
+}
+
+/** 記述で答えるクイズ（数字クイズ用） */
+function runWriteQuiz({ id, title, questions, back, header }) {
+  let i = 0;
+  let correct = 0;
+  const wrong = [];
+  const show = () => {
+    if (i >= questions.length) return finish();
+    const q = questions[i];
+    view.innerHTML = `
+      <p class="crumb"><a class="link" href="${back}">クイズ一覧</a> › ${esc(title)}</p>
+      ${header}
+      <div class="quiz-progress">${i + 1} / ${questions.length}　正解 ${correct}</div>
+      <div class="quiz-q">${esc(q.prompt)}</div>
+      ${contextHtml(q)}
+      <form id="wform" class="write-answer" autocomplete="off">
+        <label for="wans" class="sr-only">答え</label>
+        <input id="wans" type="text" inputmode="text" placeholder="［　？　］に入る言葉（例：2月以内）" required>
+        <div class="form-actions"><button class="btn btn-primary" type="submit">答え合わせ</button><button class="btn" type="button" id="giveup">わからない</button></div>
+      </form>
+      <p class="hint">「1千万円」「1000万円」「一千万円」、全角・半角の違いは同じ答えとして扱います。「以上・以下・超・未満」の違いは不正解になります。</p>
+      <div id="feedback"></div>`;
+    bindModeChips();
+    const input = document.getElementById('wans');
+    input.focus();
+    const answer = (given) => {
+      const verdict = given === null ? 'wrong' : judgeNumberAnswer(given, q.answer);
+      const ok = verdict !== 'wrong';
+      if (ok) {
+        correct++;
+        data.stats.quizCorrect = (data.stats.quizCorrect ?? 0) + 1;
+        persist();
+      } else wrong.push(q);
+      input.disabled = true;
+      document.querySelectorAll('#wform button').forEach((b) => (b.disabled = true));
+      document.getElementById('feedback').innerHTML = `
+        <p class="verdict ${ok ? 'ok' : 'ng'}">${
+          verdict === 'right' ? '正解' : verdict === 'close' ? `正解（本文の表記は「${esc(q.answer)}」）` : `不正解　正解は「${esc(q.answer)}」`
+        }</p>
+        ${given && verdict === 'wrong' ? `<p class="hint">あなたの答え：${esc(given)}</p>` : ''}
+        ${mascot(ok ? 'happy' : 'sad', ok ? 'right' : 'wrong', { answer: q.answer })}
+        ${q.links?.length ? `<p>${q.links.map((l) => `<a class="link" href="${l.href}">${esc(l.label)} ›</a>`).join('　')}</p>` : ''}
+        <button class="btn btn-primary" id="next">${i + 1 < questions.length ? '次へ' : '結果を見る'}</button>`;
+      document.getElementById('next').addEventListener('click', () => {
+        i++;
+        show();
+      });
+      document.getElementById('next').focus();
+    };
+    document.getElementById('wform').addEventListener('submit', (e) => {
+      e.preventDefault();
+      answer(input.value);
+    });
+    document.getElementById('giveup').addEventListener('click', () => answer(null));
+  };
+  const finish = () => {
+    saveScore(id, correct, questions.length);
+    view.innerHTML = `
+      <p class="crumb"><a class="link" href="${back}">クイズ一覧</a> › ${esc(title)}</p>
+      <div class="score"><b>${correct}</b><span>/ ${questions.length} 問正解</span></div>
+      ${mascot(correct === questions.length ? 'party' : correct / questions.length >= 0.7 ? 'happy' : 'sad', 'end', { correct, total: questions.length })}
+      ${
+        wrong.length
+          ? `<h3>まちがえた問題</h3><ul class="wrong-list">${wrong
+              .map(
+                (q) => `<li><p>${esc(q.prompt)}</p><p class="hint">正解：${esc(q.answer)}</p>
+                ${q.links.map((l) => `<a class="link" href="${l.href}">${esc(l.label)} ›</a>`).join('　')}</li>`,
+              )
+              .join('')}</ul>`
+          : '<p>全問正解です。</p>'
+      }
+      <div class="form-actions spaced"><button class="btn btn-primary" id="again">もう一度</button><a class="btn" href="${back}">クイズ一覧へ</a></div>`;
+    document.getElementById('again').addEventListener('click', () => route());
+  };
+  show();
 }
 
 function refLinks(refs) {
