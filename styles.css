@@ -485,3 +485,24 @@ html[data-skin="wa"] .m-bubble { border-radius: 2px; }
 .q-context summary { font-size: 13px; }
 .write-answer { display: grid; gap: 10px; margin-top: 12px; }
 .write-answer input { font-size: 18px; padding: 12px 14px; }
+
+/* 今日の範囲 */
+.plan-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 14px 14px; margin: 14px 0; }
+.plan-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.plan-head h2 { margin: 12px 0 8px; }
+.plan-count { font: 700 18px/1 var(--sans); color: var(--brand); font-variant-numeric: tabular-nums; }
+.plan-bar { height: 8px; border-radius: 999px; background: var(--hole); overflow: hidden; }
+.plan-bar span { display: block; height: 100%; background: var(--ok); border-radius: 999px; transition: width .3s; }
+.plan-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.plan-row { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 4px 8px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.plan-row:first-child { border-top: none; }
+.plan-row .row-main { flex-wrap: wrap; }
+.plan-row .row-actions { grid-column: 2; }
+.plan-row .check { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; font-size: 13px; font-weight: 700; color: #fff; }
+.plan-row.done .check { background: var(--ok); border-color: var(--ok); }
+.plan-row.done .title { color: var(--ink-soft); text-decoration: line-through; text-decoration-color: var(--ink-soft); }
+.plan-row .tag { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 4px; background: var(--brand-soft); color: var(--brand); white-space: nowrap; }
+.plan-actions { display: grid; gap: 6px; margin-top: 12px; }
+.plan-actions .btn { justify-self: start; }
+.form-row-inline { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.form-row-inline select { width: auto; }
