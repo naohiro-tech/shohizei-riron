@@ -427,7 +427,15 @@ export function validateBackup(data) {
   const quizScores = data.quizScores && typeof data.quizScores === 'object' ? data.quizScores : {};
   const stats = data.stats && typeof data.stats === 'object' ? { quizCorrect: Number(data.stats.quizCorrect) || 0 } : { quizCorrect: 0 };
   const plan = data.plan && typeof data.plan === 'object' && Array.isArray(data.plan.newIds) ? data.plan : null;
-  return { version: 1, items, states, guide, quizScores, stats, plan };
+  let schedule = null;
+  if (data.schedule) {
+    try {
+      schedule = validateSchedule(data.schedule);
+    } catch {
+      schedule = null;
+    }
+  }
+  return { version: 1, items, states, guide, quizScores, stats, plan, schedule };
 }
 
 // ---------- テーマ名 ----------
@@ -771,4 +779,82 @@ export function rangeLabel(items) {
       return g.items.map((it) => it.no).join('・');
     })
     .join('、');
+}
+
+// ---------- 学習スケジュール（学習記録シートから作ったもの） ----------
+
+/**
+ * 学習スケジュールを確かめる。
+ * days: { 'YYYY-MM-DD': { learn: ['1-3-1', …], weekly: true|false, lecture, practice, test } }
+ * progress: { '1-1': { nos: ['1-1-1', …], learned, last, count, next } }（すでに覚えた理論の記録）
+ */
+export function validateSchedule(s) {
+  if (!s || typeof s !== 'object' || s.kind !== 'shohizei-schedule') throw new Error('学習スケジュールのファイルではありません。');
+  const days = {};
+  for (const [date, d] of Object.entries(s.days ?? {})) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !d || typeof d !== 'object') continue;
+    days[date] = {
+      learn: Array.isArray(d.learn) ? d.learn.map(String) : [],
+      weekly: Boolean(d.weekly),
+      lecture: String(d.lecture ?? ''),
+      practice: String(d.practice ?? ''),
+      test: String(d.test ?? ''),
+    };
+  }
+  const progress = {};
+  for (const [key, p] of Object.entries(s.progress ?? {})) {
+    if (!p || !Array.isArray(p.nos)) continue;
+    progress[key] = { nos: p.nos.map(String), learned: p.learned ?? null, last: p.last ?? null, count: Number(p.count) || 0, next: p.next ?? null };
+  }
+  return { kind: 'shohizei-schedule', source: String(s.source ?? ''), updated: String(s.updated ?? ''), days, progress };
+}
+
+/** 日付の差（b - a、日数） */
+export function daysBetween(a, b) {
+  const t = (d) => Date.UTC(...d.split('-').map((v, i) => (i === 1 ? Number(v) - 1 : Number(v))));
+  return Math.round((t(b) - t(a)) / 86400000);
+}
+
+/**
+ * 学習記録シートの「覚えた日・最後に復習した日・次の復習日」を、アプリの復習の記録に引き継ぐ。
+ * アプリにすでに記録がある理論はそのままにする。返り値: { states, seeded }
+ */
+export function seedFromSchedule(items, states, progress) {
+  const out = { ...states };
+  let seeded = 0;
+  for (const p of Object.values(progress)) {
+    for (const no of p.nos) {
+      const it = items.find((x) => x.no === no);
+      if (!it || out[it.id]?.history?.length || !p.learned) continue;
+      const history = [{ date: p.learned, grade: 2, mode: 'sheet' }];
+      if (p.last && p.last !== p.learned) history.push({ date: p.last, grade: 2, mode: 'sheet' });
+      const base = p.last ?? p.learned;
+      out[it.id] = {
+        reps: p.count,
+        interval: p.next ? Math.max(1, daysBetween(base, p.next)) : 1,
+        ease: 2.3,
+        due: p.next ?? addDays(base, 1),
+        lastGrade: 2,
+        history,
+      };
+      seeded++;
+    }
+  }
+  return { states: out, seeded };
+}
+
+/** 最初に覚えた日が、今日の前の6日間（今週）に入る理論 */
+export function learnedThisWeek(items, states, today) {
+  const from = addDays(today, -6);
+  return items.filter((it) => {
+    const h = states[it.id]?.history;
+    if (!h?.length) return false;
+    const first = h.map((x) => x.date).sort()[0];
+    return first >= from && first < today;
+  });
+}
+
+/** 数を「3つ」「12個」のように言う（10以上は「つ」を使わない） */
+export function countJa(n) {
+  return n >= 1 && n <= 9 ? `${n}つ` : `${n}個`;
 }

@@ -506,3 +506,7 @@ html[data-skin="wa"] .m-bubble { border-radius: 2px; }
 .plan-actions .btn { justify-self: start; }
 .form-row-inline { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 .form-row-inline select { width: auto; }
+
+.plan-notes { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; margin: 12px 0 0; padding: 10px 12px; background: var(--brand-soft); border-radius: 8px; font-size: 13px; }
+.plan-notes dt { font-weight: 700; color: var(--brand); white-space: nowrap; }
+.plan-notes dd { margin: 0; overflow-wrap: anywhere; }

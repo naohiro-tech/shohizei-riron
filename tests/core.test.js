@@ -426,3 +426,45 @@ test('範囲の言い方', () => {
   assert.equal(rangeLabel(items), '1-1 課税の対象〔1〕〜〔3〕、1-2 国内取引の判定〔1〕');
   assert.equal(rangeLabel([{ no: '9-9', title: 'メモ' }]), '9-9');
 });
+
+import { validateSchedule, seedFromSchedule, learnedThisWeek, daysBetween } from '../src/core.js';
+
+test('学習スケジュールの読み込み', () => {
+  const s = validateSchedule({
+    kind: 'shohizei-schedule',
+    days: { '2026-11-30': { learn: ['1-3-2', '1-4-1'], practice: '理論問題集:1-3' }, bad: {} },
+    progress: { '1-2': { nos: ['1-2-1'], learned: '2026-11-22', last: '2026-11-25', count: 1, next: '2026-11-28' } },
+  });
+  assert.deepEqual(Object.keys(s.days), ['2026-11-30']);
+  assert.equal(s.days['2026-11-30'].weekly, false);
+  assert.throws(() => validateSchedule({ kind: 'x' }), /学習スケジュール/);
+  assert.equal(daysBetween('2026-11-25', '2026-12-01'), 6);
+});
+
+test('学習記録シートの復習予定を引き継ぐ（アプリの記録は上書きしない）', () => {
+  const items = [{ id: 'a', no: '1-2-1' }, { id: 'b', no: '1-2-2' }];
+  const progress = { '1-2': { nos: ['1-2-1', '1-2-2'], learned: '2026-11-22', last: '2026-11-25', count: 1, next: '2026-11-28' } };
+  const keep = { b: { due: '2026-12-10', history: [{ date: '2026-11-29', grade: 3 }] } };
+  const r = seedFromSchedule(items, keep, progress);
+  assert.equal(r.seeded, 1);
+  assert.equal(r.states.a.due, '2026-11-28');
+  assert.equal(r.states.a.interval, 3);
+  assert.deepEqual(r.states.a.history.map((h) => h.date), ['2026-11-22', '2026-11-25']);
+  assert.equal(r.states.b.due, '2026-12-10');
+});
+
+test('今週覚えた理論', () => {
+  const items = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+  const st = {
+    a: { history: [{ date: '2026-11-23' }, { date: '2026-11-28' }] },
+    b: { history: [{ date: '2026-11-22' }] },
+    c: { history: [{ date: '2026-11-29' }] },
+  };
+  assert.deepEqual(learnedThisWeek(items, st, '2026-11-29').map((i) => i.id), ['a']);
+});
+
+import { countJa } from '../src/core.js';
+test('数の言い方', () => {
+  assert.equal(countJa(3), '3つ');
+  assert.equal(countJa(12), '12個');
+});
