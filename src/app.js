@@ -26,7 +26,11 @@ import {
   seededRandom,
   outlineOf,
   initialsHint,
+  streakDays,
+  expOf,
+  levelOf,
 } from './core.js';
+import { CHARACTERS, SKINS } from './characters.js';
 import { load, save } from './storage.js';
 import { SAMPLES } from './samples.js';
 
@@ -35,6 +39,7 @@ const isUntouchedSample = (it) => SAMPLES.some((s) => s.id === it.id && s.text =
 
 let data = load();
 if (!data.quizScores) data.quizScores = {};
+if (!data.stats) data.stats = { quizCorrect: 0 };
 const view = document.getElementById('view');
 
 // ---------- 小さな道具 ----------
@@ -142,6 +147,51 @@ function shortTitle(it, groupTitle) {
 }
 
 
+
+// ---------- 見た目（着せ替え）とキャラクターの設定（この端末だけ） ----------
+
+const PREF_KEY = 'shohizei-riron-prefs';
+const prefs = (() => {
+  try {
+    const p = JSON.parse(localStorage.getItem(PREF_KEY));
+    if (p && typeof p === 'object') return { skin: String(p.skin ?? 'shittori'), chara: String(p.chara ?? 'senpai') };
+  } catch {
+    // 読めなければ初期設定
+  }
+  return { skin: 'shittori', chara: 'senpai' };
+})();
+
+function savePrefs() {
+  try {
+    localStorage.setItem(PREF_KEY, JSON.stringify(prefs));
+  } catch {
+    // 保存できなくても今回は反映される
+  }
+}
+
+function applySkin() {
+  if (prefs.skin === 'shittori' || !SKINS.some((x) => x.id === prefs.skin)) delete document.documentElement.dataset.skin;
+  else document.documentElement.dataset.skin = prefs.skin;
+}
+applySkin();
+
+const chara = () => CHARACTERS[prefs.chara] ?? null;
+
+/** キャラクターがひとこと話す。キャラクターなしの設定なら何も出さない */
+function mascot(expr, kind, ctx = {}) {
+  const ch = chara();
+  if (!ch) return '';
+  const text = ch.say[kind](ctx);
+  return `<div class="mascot m-${expr}" data-chara="${esc(prefs.chara)}">
+    <div class="m-face">${ch.draw(expr)}</div>
+    <div class="m-bubble"><b class="m-name">${esc(ch.name)}</b>${esc(text)}</div>
+  </div>`;
+}
+
+function levelInfo() {
+  return levelOf(expOf(data.states, data.stats?.quizCorrect ?? 0));
+}
+
 // ---------- 付録データ（出題分析・関連）を使う道具 ----------
 
 const latestExam = () => data.guide?.latestExam || 0;
@@ -228,7 +278,17 @@ function renderToday() {
   const hiddenNote = (shown, total) =>
     isFiltered() && shown < total ? `<p class="hint">絞り込みで ${total - shown} 件を隠しています。</p>` : '';
 
+  const lv = levelInfo();
+  const streak = streakDays(data.states, today);
+  const nextGroup = sortGroups(groupByProblem(all.fresh))[0];
+  const nextLabel = nextGroup ? `${nextGroup.key} ${nextGroup.title}` : '苦手な理論の見直し';
+  const greet = all.due.length
+    ? mascot('normal', 'due', { due: all.due.length, first: `${all.due[0].no} ${all.due[0].title}`, level: lv.level, toNext: lv.toNext })
+    : studiedToday
+      ? mascot('party', 'done', { streak: Math.max(streak, 1), level: lv.level })
+      : mascot('happy', 'fresh', { next: nextLabel, level: lv.level });
   view.innerHTML = `
+    ${greet}
     <section class="summary">
       <div><b class="big">${all.due.length}</b><span>今日の復習</span></div>
       <div><b class="big">${all.fresh.length}</b><span>未学習</span></div>
@@ -671,6 +731,7 @@ function renderProblem(key) {
     </div>
     ${examStrip(key)}
     ${m?.purpose ? `<section class="purpose-box"><h3>この規定の趣旨</h3><p>${esc(m.purpose)}</p></section>` : ''}
+    ${m?.tips?.length ? mascot('normal', 'tip', { tip: m.tips[0] }) : ''}
     ${
       items.length
         ? recallBox({
@@ -866,7 +927,11 @@ function runChoiceQuiz({ id, title, questions, back }) {
       b.addEventListener('click', () => {
         const k = Number(b.dataset.k);
         const ok = k === q.answerIndex;
-        if (ok) correct++;
+        if (ok) {
+          correct++;
+          data.stats.quizCorrect = (data.stats.quizCorrect ?? 0) + 1;
+          persist();
+        }
         else wrong.push(q);
         view.querySelectorAll('.qchoice').forEach((x) => {
           x.disabled = true;
@@ -875,6 +940,7 @@ function runChoiceQuiz({ id, title, questions, back }) {
         });
         document.getElementById('feedback').innerHTML = `
           <p class="verdict ${ok ? 'ok' : 'ng'}">${ok ? '正解' : `不正解　正解は「${esc(q.choices[q.answerIndex])}」`}</p>
+          ${mascot(ok ? 'happy' : 'sad', ok ? 'right' : 'wrong', { answer: q.choices[q.answerIndex] })}
           ${q.explain ? `<p class="explain">${esc(q.explain)}</p>` : ''}
           ${q.links?.length ? `<p>${q.links.map((l) => `<a class="link" href="${l.href}">${esc(l.label)} ›</a>`).join('　')}</p>` : ''}
           <button class="btn btn-primary" id="next">${i + 1 < questions.length ? '次へ' : '結果を見る'}</button>`;
@@ -891,6 +957,7 @@ function runChoiceQuiz({ id, title, questions, back }) {
     view.innerHTML = `
       <p class="crumb"><a class="link" href="${back}">クイズ一覧</a> › ${esc(title)}</p>
       <div class="score"><b>${correct}</b><span>/ ${questions.length} 問正解</span></div>
+      ${mascot(correct === questions.length ? 'party' : correct / questions.length >= 0.7 ? 'happy' : 'sad', 'end', { correct, total: questions.length })}
       ${
         wrong.length
           ? `<h3>まちがえた問題</h3><ul class="wrong-list">${wrong
@@ -1004,6 +1071,7 @@ function runOrderQuiz(q, shuffle) {
     view.innerHTML = `
       <p class="crumb"><a class="link" href="#quiz">クイズ一覧</a> › ${esc(q.title)}</p>
       <div class="score"><b>${right}</b><span>/ ${correctOrder.length} 個の位置が正解</span></div>
+      ${mascot(right === correctOrder.length ? 'party' : right / correctOrder.length >= 0.7 ? 'happy' : 'sad', 'end', { correct: right, total: correctOrder.length })}
       <ol class="order-result">${picked
         .map((k, pos) => `<li class="${k === pos ? 'right' : 'wrong'}">${esc(correctOrder[k])}${k === pos ? '' : `<span class="hint">　正しくは：${esc(correctOrder[pos])}</span>`}</li>`)
         .join('')}</ol>
@@ -1019,7 +1087,25 @@ function runOrderQuiz(q, shuffle) {
 
 function renderData() {
   const total = Object.values(data.states).reduce((n, s) => n + (s.history?.length ?? 0), 0);
+  const lv = levelInfo();
   view.innerHTML = `
+    <h2>見た目とキャラクター</h2>
+    <p class="hint">この端末だけの設定です。理論や学習記録には影響しません。</p>
+    <h3>見た目</h3>
+    <div class="skin-picks" role="group" aria-label="見た目">
+      ${SKINS.map((k) => `<button type="button" class="skin-pick" data-skin="${k.id}" aria-pressed="${prefs.skin === k.id}"><span class="dot" style="background:${k.color}"></span>${esc(k.name)}</button>`).join('')}
+    </div>
+    <h3>キャラクター</h3>
+    <div class="chara-picks" role="group" aria-label="キャラクター">
+      ${Object.entries(CHARACTERS)
+        .map(
+          ([id, c]) => `<button type="button" class="chara-pick" data-chara="${id}" aria-pressed="${prefs.chara === id}">
+        ${c.draw('normal')}<b>${esc(c.name)}</b><span>${esc(c.about)}</span></button>`,
+        )
+        .join('')}
+      <button type="button" class="chara-pick none" data-chara="none" aria-pressed="${prefs.chara === 'none'}"><b>表示しない</b><span>キャラクターを出さずに使う</span></button>
+    </div>
+    <p class="hint">学習 ${Object.values(data.states).reduce((n, x) => n + (x.history?.length ?? 0), 0)} 回・クイズ正解 ${data.stats.quizCorrect ?? 0} 問で、いまのレベルは Lv.${lv.level}（次まで ${lv.toNext} EXP）です。</p>
     <h2>データ</h2>
     <p>理論と学習記録は、この端末のブラウザの中だけに保存されています。機種変更やブラウザのデータ削除に備えて、ときどきバックアップを書き出してください。</p>
     <p class="hint">登録済みの理論: ${data.items.length} 件 / 学習記録: ${total} 回</p>
@@ -1053,6 +1139,23 @@ function renderData() {
         : ''
     }
   `;
+  view.querySelectorAll('.skin-pick').forEach((b) =>
+    b.addEventListener('click', () => {
+      prefs.skin = b.dataset.skin;
+      savePrefs();
+      applySkin();
+      renderData();
+    }),
+  );
+  view.querySelectorAll('.chara-pick').forEach((b) =>
+    b.addEventListener('click', () => {
+      prefs.chara = b.dataset.chara;
+      savePrefs();
+      renderData();
+      const c = chara();
+      toast(c ? `${c.name}がいっしょに勉強します` : 'キャラクターを表示しません');
+    }),
+  );
   const loadGuide = (text) => {
     try {
       data.guide = validateGuide(JSON.parse(text));
@@ -1102,6 +1205,7 @@ function renderData() {
     try {
       data = validateBackup(JSON.parse(await file.text()));
       if (!data.quizScores) data.quizScores = {};
+      if (!data.stats) data.stats = { quizCorrect: 0 };
       persist();
       toast(`${data.items.length} 件の理論を読み込みました`);
       go('#list');
