@@ -24,6 +24,10 @@ import {
   numberFacts,
   makeNumberQuiz,
   judgeNumberAnswer,
+  timeOfDay,
+  makeDailyPlan,
+  planProgress,
+  rangeLabel,
   seededRandom,
   outlineOf,
   initialsHint,
@@ -156,12 +160,18 @@ const prefs = (() => {
   try {
     const p = JSON.parse(localStorage.getItem(PREF_KEY));
     if (p && typeof p === 'object') {
-      return { skin: String(p.skin ?? 'shittori'), chara: String(p.chara ?? 'senpai'), quizMode: p.quizMode === 'choice' ? 'choice' : 'write' };
+      const n = Number(p.newPerDay);
+      return {
+        skin: String(p.skin ?? 'shittori'),
+        chara: String(p.chara ?? 'senpai'),
+        quizMode: p.quizMode === 'choice' ? 'choice' : 'write',
+        newPerDay: Number.isInteger(n) && n >= 0 && n <= 20 ? n : 3,
+      };
     }
   } catch {
     // 読めなければ初期設定
   }
-  return { skin: 'shittori', chara: 'senpai', quizMode: 'write' };
+  return { skin: 'shittori', chara: 'senpai', quizMode: 'write', newPerDay: 3 };
 })();
 
 function savePrefs() {
@@ -189,6 +199,45 @@ function mascot(expr, kind, ctx = {}) {
     <div class="m-face">${ch.draw(expr)}</div>
     <div class="m-bubble"><b class="m-name">${esc(ch.name)}</b>${esc(text)}</div>
   </div>`;
+}
+
+/** セリフを直接渡して話させる */
+function mascotSay(expr, text) {
+  const ch = chara();
+  if (!ch) return '';
+  return `<div class="mascot m-${expr}" data-chara="${esc(prefs.chara)}">
+    <div class="m-face">${ch.draw(expr)}</div>
+    <div class="m-bubble"><b class="m-name">${esc(ch.name)}</b>${esc(text)}</div>
+  </div>`;
+}
+
+// ---------- 今日の範囲 ----------
+
+/** 新しく覚える候補（絞り込みと並び順に合わせた未学習の理論） */
+function orderedFresh(today) {
+  const { fresh } = todayQueue(data.items, data.states, today);
+  // 最初から入っている条文サンプルは今日の範囲に入れない
+  const own = fresh.filter((it) => !isUntouchedSample(it));
+  return sortGroups(groupByProblem(applyFilter(own, filter))).flatMap((g) => g.items);
+}
+
+/** 今日の範囲を用意する（日付が変わったら作り直す） */
+function ensurePlan(today) {
+  if (!data.plan || data.plan.date !== today) {
+    const { due } = todayQueue(data.items, data.states, today);
+    data.plan = makeDailyPlan(today, due, orderedFresh(today), prefs.newPerDay);
+    persist();
+  }
+  return data.plan;
+}
+
+/** 新しく覚える分だけ選び直す（今日もう学習したものは残す） */
+function refillPlan(today) {
+  const plan = ensurePlan(today);
+  const keep = plan.newIds.filter((id) => data.states[id]?.history?.some((h) => h.date === today));
+  const add = orderedFresh(today).filter((it) => !keep.includes(it.id)).slice(0, Math.max(0, prefs.newPerDay - keep.length));
+  plan.newIds = [...keep, ...add.map((it) => it.id)];
+  persist();
 }
 
 function levelInfo() {
@@ -285,13 +334,55 @@ function renderToday() {
   const streak = streakDays(data.states, today);
   const nextGroup = sortGroups(groupByProblem(all.fresh))[0];
   const nextLabel = nextGroup ? `${nextGroup.key} ${nextGroup.title}` : '苦手な理論の見直し';
-  const greet = all.due.length
-    ? mascot('normal', 'due', { due: all.due.length, first: `${all.due[0].no} ${all.due[0].title}`, level: lv.level, toNext: lv.toNext })
-    : studiedToday
-      ? mascot('party', 'done', { streak: Math.max(streak, 1), level: lv.level })
-      : mascot('happy', 'fresh', { next: nextLabel, level: lv.level });
+  const plan = ensurePlan(today);
+  const pr = planProgress(plan, data.states, today);
+  const planDue = plan.dueIds.map(findItem).filter(Boolean);
+  const planNew = plan.newIds.map(findItem).filter(Boolean);
+  const planText = [planDue.length ? `復習${planDue.length}つ` : '', planNew.length ? `新しく${rangeLabel(planNew)}` : '']
+    .filter(Boolean)
+    .join('と、');
+  const ch = chara();
+  const tod = timeOfDay(new Date().getHours());
+  const ctx = { plan: planText, done: pr.done, left: pr.left, streak: Math.max(streak, 1), level: lv.level, toNext: lv.toNext, next: nextLabel };
+  let greet = '';
+  if (ch) {
+    const hello = ch.say.greet[tod];
+    if (pr.total === 0) greet = mascotSay(studiedToday ? 'party' : 'happy', `${hello} ${studiedToday ? ch.say.finished[tod](ctx) : ch.say.fresh(ctx)}`);
+    else if (pr.left === 0) greet = mascotSay('party', `${hello} ${ch.say.finished[tod](ctx)}`);
+    else if (pr.done > 0) greet = mascotSay('happy', `${hello} ${ch.say.progress(ctx)}`);
+    else greet = mascotSay('normal', `${hello} ${ch.say.plan(ctx)}`);
+  }
+  const planRow = (it, label) => {
+    const done = pr.doneIds.has(it.id);
+    return `<li class="plan-row ${done ? 'done' : ''}">
+      <span class="check" aria-label="${done ? '済み' : 'まだ'}">${done ? '✓' : ''}</span>
+      <div class="row-main"><span class="tag">${label}</span><span class="no">${esc(it.no)}</span><span class="title">${esc(it.title)}</span></div>
+      <div class="row-actions">
+        <a class="btn" href="#blank-${encodeURIComponent(it.id)}">穴埋め</a>
+        <a class="btn btn-primary" href="#write-${encodeURIComponent(it.id)}">全文書き</a>
+      </div>
+    </li>`;
+  };
+  const planCard = pr.total
+    ? `<section class="plan-card">
+      <div class="plan-head">
+        <h2>今日の範囲</h2>
+        <span class="plan-count">${pr.done} / ${pr.total}</span>
+      </div>
+      <div class="plan-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${pr.total}" aria-valuenow="${pr.done}"><span style="width:${Math.round((pr.done / pr.total) * 100)}%"></span></div>
+      <ul class="plan-list">
+        ${planDue.map((it) => planRow(it, '復習')).join('')}
+        ${planNew.map((it) => planRow(it, '新しく')).join('')}
+      </ul>
+      <div class="plan-actions">
+        <button class="btn" id="plan-refill" type="button">新しく覚える理論を選び直す</button>
+        <span class="hint">1日に新しく覚える数：${prefs.newPerDay}つ（データ画面で変更）。絞り込みと並び順に合わせて選びます。</span>
+      </div>
+    </section>`
+    : '';
   view.innerHTML = `
     ${greet}
+    ${planCard}
     <section class="summary">
       <div><b class="big">${all.due.length}</b><span>今日の復習</span></div>
       <div><b class="big">${all.fresh.length}</b><span>未学習</span></div>
@@ -318,6 +409,11 @@ function renderToday() {
     ${hiddenNote(fresh.length, all.fresh.length)}
   `;
   bar.bind();
+  document.getElementById('plan-refill')?.addEventListener('click', () => {
+    refillPlan(today);
+    toast('新しく覚える理論を選び直しました');
+    renderToday();
+  });
   view.querySelectorAll('details.group').forEach((d) =>
     d.addEventListener('toggle', () => (d.open ? openGroups.add(d.dataset.key) : openGroups.delete(d.dataset.key))),
   );
@@ -1214,6 +1310,12 @@ function renderData() {
         .join('')}
       <button type="button" class="chara-pick none" data-chara="none" aria-pressed="${prefs.chara === 'none'}"><b>表示しない</b><span>キャラクターを出さずに使う</span></button>
     </div>
+    <h3>1日に新しく覚える理論の数</h3>
+    <div class="form-row-inline">
+      <label for="new-per-day" class="sr-only">1日に新しく覚える理論の数</label>
+      <select id="new-per-day">${[0, 1, 2, 3, 4, 5, 6, 8, 10].map((n) => `<option value="${n}" ${prefs.newPerDay === n ? 'selected' : ''}>${n}つ</option>`).join('')}</select>
+      <span class="hint">今日の範囲に入れる新しい理論の数です。変えると、今日の範囲もすぐに選び直します。</span>
+    </div>
     <p class="hint">学習 ${Object.values(data.states).reduce((n, x) => n + (x.history?.length ?? 0), 0)} 回・クイズ正解 ${data.stats.quizCorrect ?? 0} 問で、いまのレベルは Lv.${lv.level}（次まで ${lv.toNext} EXP）です。</p>
     <h2>データ</h2>
     <p>理論と学習記録は、この端末のブラウザの中だけに保存されています。機種変更やブラウザのデータ削除に備えて、ときどきバックアップを書き出してください。</p>
@@ -1248,6 +1350,12 @@ function renderData() {
         : ''
     }
   `;
+  document.getElementById('new-per-day').addEventListener('change', (e) => {
+    prefs.newPerDay = Number(e.target.value);
+    savePrefs();
+    refillPlan(localToday());
+    toast(`1日に新しく覚える数を${prefs.newPerDay}つにしました`);
+  });
   view.querySelectorAll('.skin-pick').forEach((b) =>
     b.addEventListener('click', () => {
       prefs.skin = b.dataset.skin;

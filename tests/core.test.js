@@ -386,6 +386,43 @@ test('キャラクター：全員が4つの表情とセリフを持つ', () => {
   for (const [id, ch] of Object.entries(CHARACTERS)) {
     for (const e of ['normal', 'happy', 'sad', 'party']) assert.match(ch.draw(e), /^<svg[\s\S]*<\/svg>$/, `${id} ${e}`);
     for (const k of ['due', 'fresh', 'done', 'right', 'wrong', 'end', 'tip']) assert.ok(ch.say[k](c).length > 0, `${id} ${k}`);
+    for (const k of ['plan', 'progress']) assert.ok(ch.say[k]({ ...c, plan: '1-1', done: 1, left: 2 }).length > 0, `${id} ${k}`);
+    for (const tm of ['morning', 'day', 'evening', 'night']) {
+      assert.ok(ch.say.greet[tm].length > 0, `${id} greet ${tm}`);
+      assert.ok(ch.say.finished[tm](c).length > 0, `${id} finished ${tm}`);
+    }
   }
   assert.equal(SKINS.length, 5);
+});
+
+import { timeOfDay, makeDailyPlan, planProgress, rangeLabel } from '../src/core.js';
+
+test('時間帯', () => {
+  assert.equal(timeOfDay(6), 'morning');
+  assert.equal(timeOfDay(12), 'day');
+  assert.equal(timeOfDay(18), 'evening');
+  assert.equal(timeOfDay(23), 'night');
+  assert.equal(timeOfDay(2), 'night');
+});
+
+test('今日の範囲と進み具合', () => {
+  const plan = makeDailyPlan('2026-11-29', [{ id: 'a' }], [{ id: 'b' }, { id: 'c' }, { id: 'd' }, { id: 'e' }], 3);
+  assert.deepEqual(plan, { date: '2026-11-29', dueIds: ['a'], newIds: ['b', 'c', 'd'] });
+  const states = { a: { history: [{ date: '2026-11-29' }] }, b: { history: [{ date: '2026-11-28' }] } };
+  const pr = planProgress(plan, states, '2026-11-29');
+  assert.equal(pr.total, 4);
+  assert.equal(pr.done, 1);
+  assert.equal(pr.left, 3);
+  assert.equal(planProgress(null, {}, '2026-11-29').total, 0);
+});
+
+test('範囲の言い方', () => {
+  const items = [
+    { no: '1-1-2', title: '課税の対象〔2〕輸入取引' },
+    { no: '1-1-1', title: '課税の対象〔1〕国内取引' },
+    { no: '1-1-3', title: '課税の対象〔3〕用語の意義' },
+    { no: '1-2-1', title: '国内取引の判定〔1〕資産の譲渡・貸付け' },
+  ];
+  assert.equal(rangeLabel(items), '1-1 課税の対象〔1〕〜〔3〕、1-2 国内取引の判定〔1〕');
+  assert.equal(rangeLabel([{ no: '9-9', title: 'メモ' }]), '9-9');
 });

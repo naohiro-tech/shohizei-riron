@@ -426,7 +426,8 @@ export function validateBackup(data) {
   }
   const quizScores = data.quizScores && typeof data.quizScores === 'object' ? data.quizScores : {};
   const stats = data.stats && typeof data.stats === 'object' ? { quizCorrect: Number(data.stats.quizCorrect) || 0 } : { quizCorrect: 0 };
-  return { version: 1, items, states, guide, quizScores, stats };
+  const plan = data.plan && typeof data.plan === 'object' && Array.isArray(data.plan.newIds) ? data.plan : null;
+  return { version: 1, items, states, guide, quizScores, stats, plan };
 }
 
 // ---------- テーマ名 ----------
@@ -723,4 +724,51 @@ export function expOf(states, quizCorrect = 0) {
 
 export function levelOf(exp) {
   return { level: Math.floor(exp / 100) + 1, toNext: 100 - (exp % 100) };
+}
+
+// ---------- 今日の範囲（学習プラン）と時間帯 ----------
+
+/** 時間帯：morning（5〜10時）/ day（10〜17時）/ evening（17〜21時）/ night（21〜5時） */
+export function timeOfDay(hour) {
+  if (hour >= 5 && hour < 10) return 'morning';
+  if (hour >= 10 && hour < 17) return 'day';
+  if (hour >= 17 && hour < 21) return 'evening';
+  return 'night';
+}
+
+/**
+ * 今日の範囲を決める。
+ *   dueIds: 今日復習する理論、newIds: 新しく覚える理論（fresh の先頭から newPerDay 件）
+ */
+export function makeDailyPlan(today, dueItems, freshItems, newPerDay = 3) {
+  return {
+    date: today,
+    dueIds: dueItems.map((it) => it.id),
+    newIds: freshItems.slice(0, Math.max(0, newPerDay)).map((it) => it.id),
+  };
+}
+
+/** 今日の範囲のうち、今日学習したもの（記録に今日の日付があるもの）を数える */
+export function planProgress(plan, states, today) {
+  const ids = [...new Set([...(plan?.dueIds ?? []), ...(plan?.newIds ?? [])])];
+  const doneIds = new Set(ids.filter((id) => states[id]?.history?.some((h) => h.date === today)));
+  return { total: ids.length, done: doneIds.size, left: ids.length - doneIds.size, doneIds };
+}
+
+/**
+ * 新しく覚える範囲を短い言葉にする。
+ * 例：1-1-1, 1-1-2, 1-1-3 → 「1-1 課税の対象〔1〕〜〔3〕」
+ */
+export function rangeLabel(items) {
+  const groups = groupByProblem(items);
+  return groups
+    .map((g) => {
+      const nums = g.items.map((it) => (String(it.title).match(/〔(\d+)〕/) ?? [])[1]).filter(Boolean);
+      if (nums.length === g.items.length && nums.length > 0) {
+        const part = nums.length === 1 ? `〔${nums[0]}〕` : `〔${nums[0]}〕〜〔${nums[nums.length - 1]}〕`;
+        return `${g.key} ${g.title}${part}`;
+      }
+      return g.items.map((it) => it.no).join('・');
+    })
+    .join('、');
 }
