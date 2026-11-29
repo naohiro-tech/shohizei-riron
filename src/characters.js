@@ -80,9 +80,9 @@ function drawOwl(e) {
   </g></svg>`;
 }
 
-// ミオ先輩：やさしい先輩税理士（女性）
+// ミオ先輩：やさしい先輩税理士（女性）。おろしたロングヘア、黒のジャケットに白いシャツ
 function drawSenpai(e) {
-  const hair = '#5B3A2E', hairHi = '#7A5142', skin = '#FFE3CF', ink = '#3A2A24', navy = '#2F3E6B';
+  const hair = '#4A2E25', hairHi = '#6B4436', skin = '#FFE3CF', ink = '#3A2A24', jacket = '#23242B';
   const eyes = {
     normal: `<ellipse cx="50" cy="56" rx="3.6" ry="4.6" fill="${ink}"/><ellipse cx="70" cy="56" rx="3.6" ry="4.6" fill="${ink}"/><circle cx="51.3" cy="54.3" r="1.4" fill="#fff"/><circle cx="71.3" cy="54.3" r="1.4" fill="#fff"/><path d="M45 50 l4 1 M75 50 l-4 1" stroke="${ink}" stroke-width="1.4" stroke-linecap="round"/>`,
     happy: `<path d="M45 57 Q50 51 55 57 M65 57 Q70 51 75 57" stroke="${ink}" stroke-width="2.8" fill="none" stroke-linecap="round"/>`,
@@ -96,27 +96,92 @@ function drawSenpai(e) {
     party: `<path d="M54 65 Q60 75 66 65 Z" fill="#D9535E"/>`,
   }[e];
   const hands = {
-    normal: `<rect x="66" y="92" width="22" height="16" rx="2" fill="#E8EEF7" stroke="${navy}" stroke-width="1.5" transform="rotate(-8 77 100)"/><path d="M70 96 h13 M70 100 h13 M70 104 h9" stroke="#9AA7C7" stroke-width="1.2" transform="rotate(-8 77 100)"/><circle cx="68" cy="102" r="5" fill="${skin}"/>`,
-    happy: `<circle cx="88" cy="80" r="6" fill="${skin}"/><path d="M88 74 v-6" stroke="${skin}" stroke-width="4" stroke-linecap="round"/><path d="M96 66 l4 -3 M98 74 h5 M94 60 l2 -4" stroke="#E6B422" stroke-width="2" stroke-linecap="round"/>`,
-    sad: `<circle cx="38" cy="70" r="5.5" fill="${skin}"/><path d="M76 62 q3 5 0 7 q-3 -2 0 -7z" fill="#6EC6FF"/>`,
-    party: `<circle cx="26" cy="50" r="5.5" fill="${skin}"/><circle cx="94" cy="50" r="5.5" fill="${skin}"/><path d="M30 56 L40 84 M90 56 L80 84" stroke="${navy}" stroke-width="9" stroke-linecap="round"/><rect x="40" y="8" width="40" height="17" rx="3" fill="#fff" stroke="#D9463B" stroke-width="2"/><text x="60" y="21" font-size="11" text-anchor="middle" fill="#D9463B" font-weight="700">合格！</text><path d="M30 46 L44 22 M90 46 L76 22" stroke="#B9A27A" stroke-width="2"/>`,
+    normal: `<rect x="66" y="92" width="22" height="16" rx="2" fill="#F2F4F8" stroke="#3A3B44" stroke-width="1.5" transform="rotate(-8 77 100)"/><path d="M70 96 h13 M70 100 h13 M70 104 h9" stroke="#9AA3B5" stroke-width="1.2" transform="rotate(-8 77 100)"/><circle cx="68" cy="102" r="5" fill="${skin}"/>`,
+    happy: `<circle cx="90" cy="80" r="6" fill="${skin}"/><path d="M90 74 v-6" stroke="${skin}" stroke-width="4" stroke-linecap="round"/><path d="M98 66 l4 -3 M100 74 h5 M96 60 l2 -4" stroke="#E6B422" stroke-width="2" stroke-linecap="round"/>`,
+    sad: `<circle cx="40" cy="72" r="5.5" fill="${skin}"/><path d="M76 62 q3 5 0 7 q-3 -2 0 -7z" fill="#6EC6FF"/>`,
+    party: `<path d="M30 56 L40 84 M90 56 L80 84" stroke="${jacket}" stroke-width="9" stroke-linecap="round"/><circle cx="28" cy="50" r="5.5" fill="${skin}"/><circle cx="92" cy="50" r="5.5" fill="${skin}"/><rect x="40" y="6" width="40" height="17" rx="3" fill="#fff" stroke="#D9463B" stroke-width="2"/><text x="60" y="19" font-size="11" text-anchor="middle" fill="#D9463B" font-weight="700">合格！</text><path d="M30 45 L44 20 M90 45 L76 20" stroke="#B9A27A" stroke-width="2"/>`,
   }[e];
   return `<svg viewBox="0 0 120 120" role="img" aria-label="ミオ先輩"><g class="bob">
     ${e === 'party' ? confetti(['#FF7AA2', '#E6B422', '#5BA8FF', '#2EC4A6']) : ''}
-    <ellipse cx="60" cy="116" rx="30" ry="3.5" fill="rgba(0,0,0,.08)"/>
-    <ellipse cx="94" cy="62" rx="9" ry="20" fill="${hair}" transform="rotate(-18 94 62)"/>
-    <circle cx="86" cy="42" r="5" fill="#F28CA0"/>
-    <circle cx="60" cy="52" r="31" fill="${hair}"/>
+    <ellipse cx="60" cy="117" rx="30" ry="3" fill="rgba(0,0,0,.08)"/>
+    <path d="M30 54 Q26 22 60 21 Q94 22 90 54 L93 104 Q84 110 74 100 L76 74 Q60 80 44 74 L46 100 Q36 110 27 104 Z" fill="${hair}"/>
     <rect x="54" y="74" width="12" height="10" fill="${skin}"/>
-    <path d="M26 118 Q28 88 60 84 Q92 88 94 118 Z" fill="${navy}"/>
-    <path d="M50 85 L60 102 L70 85 Z" fill="#FFFFFF"/>
-    <path d="M50 85 L56 96 L52 118 M70 85 L64 96 L68 118" stroke="#24305A" stroke-width="1.5" fill="none"/>
-    <circle cx="78" cy="96" r="3" fill="#E6B422" stroke="#A67C00" stroke-width=".8"/>
+    <path d="M24 119 Q26 88 60 84 Q94 88 96 119 Z" fill="${jacket}"/>
+    <path d="M49 85 L60 106 L71 85 Z" fill="#FFFFFF"/>
+    <path d="M49 85 L55 94 L57 84 Z M71 85 L65 94 L63 84 Z" fill="#FFFFFF" stroke="#D5D8E0" stroke-width=".8"/>
+    <path d="M60 94 v12" stroke="#E3E6EC" stroke-width="1"/>
+    <path d="M48 85 L56 98 L51 119 M72 85 L64 98 L69 119" stroke="#3A3B44" stroke-width="1.6" fill="none"/>
+    <circle cx="79" cy="97" r="2.6" fill="#E6B422" stroke="#A67C00" stroke-width=".8"/>
+    <path d="M33 56 Q29 84 32 106 Q39 110 45 102 Q41 82 43 62 Z M87 56 Q91 84 88 106 Q81 110 75 102 Q79 82 77 62 Z" fill="${hair}"/>
     <ellipse cx="60" cy="56" rx="24" ry="26" fill="${skin}"/>
-    <path d="M35 56 Q34 26 60 25 Q87 25 85 56 Q80 42 70 37 Q64 45 50 43 Q42 47 35 56 Z" fill="${hair}"/>
-    <path d="M48 30 Q58 27 68 30" stroke="${hairHi}" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+    <path d="M35 58 Q33 26 60 25 Q87 26 85 58 Q82 44 72 37 Q66 46 52 44 Q42 48 35 58 Z" fill="${hair}"/>
+    <path d="M47 31 Q57 27 69 30" stroke="${hairHi}" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+    <path d="M38 46 l7 -3" stroke="#E6B422" stroke-width="2.4" stroke-linecap="round"/>
     <ellipse cx="44" cy="64" rx="4.5" ry="2.6" fill="#FFA7B3" opacity=".7"/><ellipse cx="76" cy="64" rx="4.5" ry="2.6" fill="#FFA7B3" opacity=".7"/>
     ${eyes}${mouth}${hands}
+  </g></svg>`;
+}
+
+// ぐりお：いがぐり頭にぐるぐるメガネの勉強家。語尾は「〜やんす」
+function spiral(cx, cy, turns = 3, maxR = 9) {
+  const pts = [];
+  for (let i = 0; i <= turns * 24; i++) {
+    const t = (i / 24) * Math.PI * 2;
+    const r = (maxR * i) / (turns * 24);
+    pts.push(`${(cx + r * Math.cos(t)).toFixed(1)},${(cy + r * Math.sin(t)).toFixed(1)}`);
+  }
+  return `<polyline points="${pts.join(' ')}" fill="none" stroke="#4E5D80" stroke-width="1.3"/>`;
+}
+
+function drawGurio(e) {
+  const skin = '#FFDCC0', ink = '#2B2522', buzz = '#3F3F44', cardigan = '#3E7C59';
+  const spikes = Array.from({ length: 15 }, (_, i) => {
+    const a = Math.PI * (1.08 + (i / 14) * 0.84);
+    const x1 = 60 + 30 * Math.cos(a), y1 = 54 + 30 * Math.sin(a);
+    const x2 = 60 + 34 * Math.cos(a), y2 = 54 + 34 * Math.sin(a);
+    return `<path d="M${x1.toFixed(1)} ${y1.toFixed(1)} L${x2.toFixed(1)} ${y2.toFixed(1)}" stroke="${buzz}" stroke-width="2.2" stroke-linecap="round"/>`;
+  }).join('');
+  const dots = [[46, 32], [54, 28], [62, 27], [70, 29], [78, 34], [40, 40], [50, 37], [60, 35], [70, 36], [82, 42], [44, 45], [76, 44]]
+    .map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1" fill="#26262A"/>`).join('');
+  const brows = {
+    normal: '',
+    happy: '',
+    sad: `<path d="M38 41 L52 45 M82 41 L68 45" stroke="${buzz}" stroke-width="2.5" stroke-linecap="round"/>`,
+    party: '',
+  }[e];
+  const mouth = {
+    normal: `<path d="M53 70 Q60 75 67 70" stroke="${ink}" stroke-width="2.2" fill="none" stroke-linecap="round"/><path d="M57 71.5 h6 v3 h-6 z" fill="#fff" stroke="${ink}" stroke-width=".8"/>`,
+    happy: `<path d="M50 68 Q60 81 70 68 Z" fill="#C8463B"/><path d="M53 68.5 h14 v3 h-14 z" fill="#fff"/>`,
+    sad: `<path d="M51 73 q4.5 -3.5 9 0 q4.5 3.5 9 0" stroke="${ink}" stroke-width="2.2" fill="none" stroke-linecap="round"/><path d="M86 40 q3.5 6 0 8 q-3.5 -2 0 -8z" fill="#6EC6FF"/>`,
+    party: `<path d="M48 67 Q60 84 72 67 Z" fill="#C8463B"/><path d="M52 67.5 h16 v3 h-16 z" fill="#fff"/><path d="M56 76 Q60 79 64 76" fill="#FF9AA8"/>`,
+  }[e];
+  const glint = e === 'happy' || e === 'party'
+    ? `<path d="M38 46 l3 -3 l-3 -3 l-3 3 z M86 46 l3 -3 l-3 -3 l-3 3 z" fill="#FFE066"/><path d="M40 52 l6 -6 M64 52 l6 -6" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>`
+    : '';
+  const book = (x, y, rot) => `<g transform="translate(${x} ${y}) rotate(${rot})"><rect x="-11" y="-14" width="22" height="28" rx="2" fill="#7A2E2E"/><rect x="-11" y="-14" width="4" height="28" fill="#5A1F1F"/><rect x="-5" y="-9" width="13" height="16" fill="#F3E6C8"/><text x="1.5" y="-2" font-size="5.5" text-anchor="middle" fill="#7A2E2E" font-weight="700">法令</text><text x="1.5" y="5" font-size="5.5" text-anchor="middle" fill="#7A2E2E" font-weight="700">集</text></g>`;
+  const arms = {
+    normal: book(78, 100, -6) + `<circle cx="70" cy="104" r="5" fill="${skin}"/>`,
+    happy: book(86, 92, 12) + `<circle cx="80" cy="98" r="5" fill="${skin}"/><circle cx="36" cy="96" r="5" fill="${skin}"/>`,
+    sad: `<circle cx="40" cy="102" r="5" fill="${skin}"/><circle cx="80" cy="102" r="5" fill="${skin}"/>`,
+    party: `<path d="M32 58 L40 86 M88 58 L80 86" stroke="${cardigan}" stroke-width="9" stroke-linecap="round"/>` + book(92, 32, 14) + `<circle cx="30" cy="52" r="5.5" fill="${skin}"/><circle cx="90" cy="50" r="5.5" fill="${skin}"/>`,
+  }[e];
+  return `<svg viewBox="0 0 120 120" role="img" aria-label="ぐりお"><g class="bob">
+    ${e === 'party' ? confetti(['#3E7C59', '#E6B422', '#5BA8FF', '#FF7AA2']) : ''}
+    <ellipse cx="60" cy="117" rx="30" ry="3" fill="rgba(0,0,0,.08)"/>
+    <path d="M26 119 Q28 88 60 84 Q92 88 94 119 Z" fill="${cardigan}"/>
+    <path d="M50 85 L60 100 L70 85 Z" fill="#FFFFFF"/>
+    <path d="M60 100 v19" stroke="#2F6045" stroke-width="1.4"/><circle cx="57" cy="106" r="1.3" fill="#E6D3A1"/><circle cx="57" cy="113" r="1.3" fill="#E6D3A1"/>
+    <circle cx="30" cy="58" r="6" fill="${skin}"/><circle cx="90" cy="58" r="6" fill="${skin}"/>
+    <circle cx="60" cy="54" r="30" fill="${skin}"/>
+    <path d="M30.5 50 Q31 24 60 24 Q89 24 89.5 50 Q84 40 60 38 Q36 40 30.5 50 Z" fill="${buzz}" opacity=".9"/>
+    ${spikes}${dots}
+    <ellipse cx="38" cy="66" rx="4" ry="2.4" fill="#FF9AA8" opacity=".6"/><ellipse cx="82" cy="66" rx="4" ry="2.4" fill="#FF9AA8" opacity=".6"/>
+    <circle cx="47" cy="56" r="12" fill="#F4F8FF" stroke="#222" stroke-width="3"/><circle cx="73" cy="56" r="12" fill="#F4F8FF" stroke="#222" stroke-width="3"/>
+    <path d="M59 55 h2 M35 54 l-5 -2 M85 54 l5 -2" stroke="#222" stroke-width="3" stroke-linecap="round"/>
+    ${spiral(47, 56)}${spiral(73, 56)}
+    ${glint}${brows}
+    <path d="M59 63 q1.5 2 3 0" stroke="#D99A80" stroke-width="1.5" fill="none" stroke-linecap="round"/>
+    ${mouth}${arms}
   </g></svg>`;
 }
 
@@ -189,7 +254,7 @@ export const CHARACTERS = {
   },
   senpai: {
     name: 'ミオ先輩',
-    about: 'やさしい先輩税理士。一緒に勉強しながら、コツを教えてくれる',
+    about: 'やさしい先輩税理士。ロングヘアに黒のジャケット。一緒に勉強しながらコツを教えてくれる',
     draw: drawSenpai,
     say: {
       due: (c) => `おつかれさま！今日の復習はあと${c.due}つだよ。${c.first}から一緒にやろう。`,
@@ -199,6 +264,20 @@ export const CHARACTERS = {
       wrong: (c) => `おしい！正解は「${c.answer}」。本番でも狙われやすいところだから、一緒に覚えよう。`,
       end: (c) => (c.correct === c.total ? '全問正解！すごく頼もしいよ。' : `${c.correct}/${c.total}問正解。まちがえたところを見直したら、もう一回やってみよう。`),
       tip: (c) => `先輩からのひとこと：${c.tip}`,
+    },
+  },
+  gurio: {
+    name: 'ぐりお',
+    about: 'いがぐり頭にぐるぐるメガネの勉強家。法令集をいつも持ち歩く。語尾は「〜やんす」',
+    draw: drawGurio,
+    say: {
+      due: (c) => `おつかれさまでやんす！今日の復習はあと${c.due}つでやんす。${c.first}からいくでやんす`,
+      fresh: (c) => `今日の復習は終わってるでやんす。次は${c.next}を攻めるでやんす`,
+      done: (c) => `復習ぜんぶ終わったでやんす！${c.streak}日連続でやんす。メガネが輝いてるでやんす`,
+      right: (c) => `正解でやんす！「${c.answer}」、完璧でやんす`,
+      wrong: (c) => `あちゃー、正解は「${c.answer}」でやんす。ここは引っかけでやんすよ`,
+      end: (c) => (c.correct === c.total ? '全問正解でやんす！天才でやんす' : `${c.correct}/${c.total}問正解でやんす。まちがえたところを見直すでやんす`),
+      tip: (c) => `ここだけの話でやんす：${c.tip}`,
     },
   },
   robo: {
