@@ -29,6 +29,13 @@ import {
   planProgress,
   rangeLabel,
   countJa,
+  MISTAKE_TYPES,
+  extractMistakes,
+  addMistakes,
+  dueMistakes,
+  judgeMistake,
+  applyMistakeResult,
+  mistakeStats,
   validateSchedule,
   seedFromSchedule,
   learnedThisWeek,
@@ -49,6 +56,7 @@ const isUntouchedSample = (it) => SAMPLES.some((s) => s.id === it.id && s.text =
 let data = load();
 if (!data.quizScores) data.quizScores = {};
 if (!data.stats) data.stats = { quizCorrect: 0 };
+if (!Array.isArray(data.mistakes)) data.mistakes = [];
 const view = document.getElementById('view');
 
 // ---------- 小さな道具 ----------
@@ -374,7 +382,9 @@ function renderToday() {
   const lateSet = new Set(plan.lateIds ?? []);
   const planLate = planNew.filter((it) => lateSet.has(it.id));
   const planFresh = planNew.filter((it) => !lateSet.has(it.id));
+  const nFix = dueMistakes(data.mistakes, today).length;
   const planText = [
+    nFix ? `ミス直し${countJa(nFix)}` : '',
     nWeekly ? `今週覚えた理論の全文書き${countJa(nWeekly)}` : '',
     nReview ? `復習${countJa(nReview)}` : '',
     planLate.length ? `遅れている${rangeLabel(planLate)}` : '',
@@ -434,8 +444,16 @@ function renderToday() {
       </div>
     </section>`
     : '';
+  const fixDue = dueMistakes(data.mistakes, today);
+  const fixCard = fixDue.length
+    ? `<a class="fix-card" href="#fix">
+        <b>ミス直し ${countJa(fixDue.length)}</b>
+        <span>前に全文書きで書けなかった語句だけを解き直します（約${Math.max(1, Math.ceil(fixDue.length / 4))}分）</span>
+      </a>`
+    : '';
   view.innerHTML = `
     ${greet}
+    ${fixCard}
     ${planCard}
     <section class="summary">
       <div><b class="big">${all.due.length}</b><span>今日の復習</span></div>
@@ -788,10 +806,33 @@ function renderWrite(id) {
   document.getElementById('check').addEventListener('click', () => {
     const { ops, score } = diffChars(it.text, answer.value);
     const suggested = gradeFromScore(score);
+    // 一致率30%以上のときだけミスとして記録する（それ未満はまだ覚えていない段階なので、ミスノートには入れない）
+    const found = score >= 30 && score < 100 ? extractMistakes(it.text, answer.value) : [];
+    if (found.length) {
+      data.mistakes = addMistakes(data.mistakes, it, found, localToday());
+      persist();
+    }
+    const typeLabel = (id) => MISTAKE_TYPES.find((t) => t.id === id)?.label ?? '';
+    const mistakeList = found.length
+      ? `<section class="mistake-box">
+          <h3>今回のミス（${found.length}か所）</h3>
+          <ul class="mistake-list">${found
+            .map(
+              (m) => `<li><span class="mtype t-${m.types[0]}">${esc(typeLabel(m.types[0]))}</span>
+              <span class="mctx">…${esc(m.before)}<b class="ok">${esc(m.answer || '（なし）')}</b>${esc(m.after)}…</span>
+              ${m.wrote ? `<span class="mwrote">あなた：${esc(m.wrote)}</span>` : ''}</li>`,
+            )
+            .join('')}</ul>
+          <p class="hint">ミスノートに記録しました。明日の「ミス直し」に出ます（余分な語句と40文字を超える抜けは、クセ分析にだけ使います）。</p>
+        </section>`
+      : score < 30
+        ? '<p class="hint">一致率が30%未満なので、ミスノートには記録していません。まずは穴埋めで骨組みを覚えましょう。</p>'
+        : '';
     document.getElementById('result').innerHTML = `
       <div class="score"><b>${score}</b><span>% 一致</span></div>
       <p class="legend"><span class="d-missing">抜け・誤り</span><span class="d-extra">余分</span></p>
       <div class="theory diff">${ops.map((o) => `<span class="d-${o.type}">${esc(o.text)}</span>`).join('')}</div>
+      ${mistakeList}
       <details><summary>本文を見る</summary><div class="theory">${esc(stripMarks(it.text))}</div></details>
       <h3>評価（目安は ${GRADES[suggested].mark}）</h3>
       ${gradeButtons(suggested)}
@@ -1035,6 +1076,14 @@ function renderQuizList() {
   view.innerHTML = `
     <h2>クイズ</h2>
     <div class="quiz-cards">
+      <a class="quiz-card" href="#fix">
+        <b>ミス直し（今日 ${countJa(dueMistakes(data.mistakes, localToday()).length)}）</b>
+        <span>全文書きで書けなかった語句だけを解き直します。次の日・3日後・7日後に出て、3回続けて1回目で正解すると卒業です。</span>
+      </a>
+      <a class="quiz-card" href="#mistakes">
+        <b>クセ分析</b>
+        <span>記録したミスを「語尾」「数字・期間」「かっこ書き」などに分けて、間違えやすいところと覚え方を表示します。</span>
+      </a>
       <a class="quiz-card" href="#quiznum">
         <b>数字クイズ</b>
         <span>登録した理論の【 】の中の数字（期間・金額・割合）を、記述か4択で答えます。今日・一覧画面の絞り込み（${esc(filter.theme === 'all' ? 'すべて' : themeLabel(filter.theme))}・ランク${esc(filter.rank === 'all' ? 'すべて' : filter.rank)}）に合わせて ${facts.length} 問の中から10問出ます。</span>
@@ -1342,6 +1391,143 @@ function runOrderQuiz(q, shuffle) {
   draw();
 }
 
+
+// ---------- 画面: ミス直し（連続再学習） ----------
+
+function typeOf(id) {
+  return MISTAKE_TYPES.find((t) => t.id === id) ?? MISTAKE_TYPES[MISTAKE_TYPES.length - 2];
+}
+
+function renderFix() {
+  const today = localToday();
+  const due = dueMistakes(data.mistakes, today);
+  if (!due.length) {
+    view.innerHTML = `<p class="crumb"><a class="link" href="#today">今日</a> › ミス直し</p>
+      <p class="empty">今日のミス直しはありません。</p>
+      ${mascotSay('happy', 'ミス直しは全部すんでいます。全文書きでミスがあると、次の日にここに出てきます。')}
+      <p><a class="btn" href="#mistakes">クセ分析を見る</a></p>`;
+    return;
+  }
+  // 違う理論のミスを混ぜて出す（交互練習）
+  const rand = seededRandom(Date.now());
+  const queue = due.map((n) => n.id).sort(() => rand() - 0.5);
+  const firstTry = {};
+  let done = 0;
+  const total = queue.length;
+  const show = () => {
+    if (!queue.length) return finish();
+    const id = queue[0];
+    const n = data.mistakes.find((x) => x.id === id);
+    const it = findItem(n.itemId);
+    const t = typeOf(n.types[0]);
+    view.innerHTML = `
+      <p class="crumb"><a class="link" href="#today">今日</a> › ミス直し</p>
+      <div class="quiz-progress">${done} / ${total} 完了　（まちがえた問題は最後にもう一度出ます）</div>
+      <div class="quiz-q"><span class="mtype t-${t.id}">${esc(t.label)}</span>
+${esc(n.no)} ${esc(it?.title ?? '')}
+…${esc(n.before)}［　？　］${esc(n.after)}…</div>
+      <form id="fform" class="write-answer" autocomplete="off">
+        <label for="fans" class="sr-only">答え</label>
+        <input id="fans" type="text" placeholder="［　？　］に入る言葉" required>
+        <div class="form-actions"><button class="btn btn-primary" type="submit">答え合わせ</button><button class="btn" type="button" id="fgive">わからない</button></div>
+      </form>
+      <div id="feedback"></div>`;
+    const input = document.getElementById('fans');
+    input.focus();
+    const answer = (given) => {
+      const ok = given !== null && judgeMistake(given, n.answer);
+      if (!(id in firstTry)) firstTry[id] = ok;
+      queue.shift();
+      if (ok) done++;
+      else queue.push(id); // 正解するまで同じ日にくり返す
+      input.disabled = true;
+      document.querySelectorAll('#fform button').forEach((b) => (b.disabled = true));
+      document.getElementById('feedback').innerHTML = `
+        <p class="verdict ${ok ? 'ok' : 'ng'}">${ok ? '正解' : `不正解　正解は「${esc(n.answer)}」`}</p>
+        ${n.wrote ? `<p class="hint">前回の全文書きでは「${esc(n.wrote)}」と書いていました（${n.count}回目のミス）。</p>` : n.count > 1 ? `<p class="hint">${n.count}回目のミスです。</p>` : ''}
+        ${mascotSay(ok ? 'happy' : 'sad', ok ? `正解！ ${t.label}のミスは、こう覚えるといいよ：${t.tip}` : `おしい！ ${t.tip}`)}
+        <p><a class="link" href="#blank-${encodeURIComponent(n.itemId)}">この理論を穴埋めで確認 ›</a></p>
+        <button class="btn btn-primary" id="fnext">${queue.length ? '次へ' : '結果を見る'}</button>`;
+      document.getElementById('fnext').addEventListener('click', show);
+      document.getElementById('fnext').focus();
+    };
+    document.getElementById('fform').addEventListener('submit', (e) => {
+      e.preventDefault();
+      answer(input.value);
+    });
+    document.getElementById('fgive').addEventListener('click', () => answer(null));
+  };
+  const finish = () => {
+    // その日1回目の結果で、次に出す日を決める
+    let grad = 0;
+    data.mistakes = data.mistakes.map((n) => {
+      if (!(n.id in firstTry)) return n;
+      const r = applyMistakeResult(n, firstTry[n.id], today);
+      if (r.done) grad++;
+      return r;
+    });
+    const firstOk = Object.values(firstTry).filter(Boolean).length;
+    persist();
+    view.innerHTML = `
+      <p class="crumb"><a class="link" href="#today">今日</a> › ミス直し</p>
+      <div class="score"><b>${firstOk}</b><span>/ ${total} 問を1回目で正解</span></div>
+      ${mascotSay(firstOk === total ? 'party' : 'happy', `ミス直し完了！${grad ? `${countJa(grad)}が卒業したよ。` : ''}1回目でまちがえた語句は明日、正解した語句は3日後・7日後にもう一度出ます。3回続けて1回目で正解すると卒業です。`)}
+      <div class="form-actions spaced"><a class="btn btn-primary" href="#today">今日の画面へ</a><a class="btn" href="#mistakes">クセ分析を見る</a></div>`;
+  };
+  show();
+}
+
+// ---------- 画面: クセ分析 ----------
+
+function renderMistakes() {
+  const st = mistakeStats(data.mistakes);
+  const today = localToday();
+  if (!st.total) {
+    view.innerHTML = `<h2>クセ分析</h2>
+      <p class="empty">まだミスの記録がありません。全文書きで答え合わせをすると、書けなかった語句が自動で記録されます。</p>
+      ${mascotSay('normal', '全文書きをすると、どこで間違えやすいかをここで分析できるよ。')}`;
+    return;
+  }
+  const top = st.byType[0];
+  const max = Math.max(...st.byType.map((t) => t.count));
+  const recent = [...data.mistakes].sort((a, b) => (a.last < b.last ? 1 : -1)).slice(0, 20);
+  view.innerHTML = `
+    <h2>クセ分析</h2>
+    <section class="summary">
+      <div><b class="big">${st.total}</b><span>記録したミス</span></div>
+      <div><b class="big">${dueMistakes(data.mistakes, today).length}</b><span>今日のミス直し</span></div>
+      <div><b class="big">${st.graduated}</b><span>卒業した語句</span></div>
+    </section>
+    ${mascotSay('normal', `いちばん多いのは「${top.label}」のミスだね（${Math.round((top.count / st.total) * 100)}%）。${top.tip}`)}
+    <h3>ミスの種類</h3>
+    <ul class="bars">${st.byType
+      .map(
+        (t) => `<li><span class="bar-label">${esc(t.label)}</span>
+        <span class="bar"><span class="t-${t.id}" style="width:${Math.round((t.count / max) * 100)}%"></span></span>
+        <span class="bar-num">${t.count}</span></li>`,
+      )
+      .join('')}</ul>
+    <details class="howto"><summary>種類ごとの覚え方</summary>
+      <dl class="tips-list">${st.byType.map((t) => `<dt>${esc(t.label)}</dt><dd>${esc(t.tip)}</dd>`).join('')}</dl>
+    </details>
+    <h3>ミスが多い問題</h3>
+    <ul class="list">${st.byProblem
+      .slice(0, 5)
+      .map((p) => `<li><a class="pchip st-${statusOf(p.key)}" href="#prob-${encodeURIComponent(p.key)}"><span class="no">${esc(p.key)}</span>${esc(problemName(p.key))}<span class="count">${p.count}件</span></a></li>`)
+      .join('')}</ul>
+    <h3>最近のミス</h3>
+    <ul class="mistake-list">${recent
+      .map(
+        (m) => `<li><span class="mtype t-${m.types[0]}">${esc(typeOf(m.types[0]).label)}</span>
+        <span class="no">${esc(m.no)}</span>
+        <span class="mctx">…${esc(m.before)}<b class="ok">${esc(m.answer || '（なし）')}</b>${esc(m.after)}…</span>
+        ${m.wrote ? `<span class="mwrote">あなた：${esc(m.wrote)}</span>` : ''}
+        <span class="hint">${m.done ? (m.card ? '卒業' : '分析のみ') : `次のミス直し：${fmtDue(m.next, today)}`}${m.count > 1 ? `・${m.count}回` : ''}</span></li>`,
+      )
+      .join('')}</ul>
+  `;
+}
+
 // ---------- 画面: データ ----------
 
 function renderData() {
@@ -1508,7 +1694,7 @@ function route() {
   const h = decodeURIComponent(location.hash.slice(1)) || 'today';
   const [name, ...rest] = h.split('-');
   const id = rest.join('-');
-  const navName = { prob: 'map', tips: 'map', quiznum: 'quiz', quizg: 'quiz', blank: 'today', write: 'today' }[name] ?? name;
+  const navName = { prob: 'map', tips: 'map', quiznum: 'quiz', quizg: 'quiz', blank: 'today', write: 'today', fix: 'today', mistakes: 'quiz' }[name] ?? name;
   document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('active', a.dataset.nav === navName));
   window.scrollTo(0, 0);
   switch (name) {
@@ -1538,6 +1724,10 @@ function route() {
       return renderNumberQuiz(id || null);
     case 'quizg':
       return renderGuideQuiz(id);
+    case 'fix':
+      return renderFix();
+    case 'mistakes':
+      return renderMistakes();
     default:
       return renderToday();
   }
