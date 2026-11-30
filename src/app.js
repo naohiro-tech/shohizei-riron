@@ -765,6 +765,7 @@ function renderBlank(id) {
     <div class="theory">${body}</div>
     <div class="study-tools">
       <button class="btn" id="reveal">すべて表示</button>
+      <button class="btn" id="hide-all">すべて隠す</button>
       <span class="progress" id="progress">0 / ${n}</span>
     </div>
     <h3>どのくらい覚えていましたか？</h3>
@@ -783,6 +784,10 @@ function renderBlank(id) {
   );
   document.getElementById('reveal').addEventListener('click', () => {
     view.querySelectorAll('.hole').forEach((h) => h.classList.add('shown'));
+    update();
+  });
+  document.getElementById('hide-all').addEventListener('click', () => {
+    view.querySelectorAll('.hole').forEach((h) => h.classList.remove('shown'));
     update();
   });
   bindGrades(it, 'blank');
