@@ -2,6 +2,7 @@ import {
   blanksFor,
   stripMarks,
   diffChars,
+  normalizeForCompare,
   gradeFromScore,
   GRADES,
   schedule,
@@ -796,14 +797,43 @@ function renderWrite(id) {
     })}
     <p class="hint">本文を見ずに書いてください。空白や改行、全角と半角の違いは採点で無視します。</p>
     <label for="answer" class="sr-only">解答</label>
-    <textarea id="answer" rows="10" placeholder="ここに理論を書く"></textarea>
+    <textarea id="answer" rows="${Math.min(40, Math.max(10, Math.ceil([...stripMarks(it.text)].length / 18)))}" placeholder="ここに理論を書く"></textarea>
+    <p class="write-count" id="write-count" aria-live="polite"></p>
     <div class="study-tools"><button class="btn btn-primary" id="check">答え合わせ</button></div>
     <div id="result"></div>
     ${relatedHtml(problemOf(it.no), { compact: true })}
   `;
   bindRecall();
   const answer = document.getElementById('answer');
+  // 書いた分だけ枠が広がる。下書きは端末に保存し、答え合わせまで残す
+  const target = [...normalizeForCompare(it.text)].length;
+  const draftKey = `shohizei-riron-draft-${it.id}`;
+  const counter = document.getElementById('write-count');
+  const grow = () => {
+    answer.style.height = 'auto';
+    answer.style.height = `${answer.scrollHeight + 4}px`;
+    counter.textContent = `${[...normalizeForCompare(answer.value)].length} / ${target}字`;
+  };
+  try {
+    answer.value = localStorage.getItem(draftKey) ?? '';
+  } catch {
+    // 下書きが読めなくても書ける
+  }
+  grow();
+  answer.addEventListener('input', () => {
+    grow();
+    try {
+      localStorage.setItem(draftKey, answer.value);
+    } catch {
+      // 保存できなくても書ける
+    }
+  });
   document.getElementById('check').addEventListener('click', () => {
+    try {
+      localStorage.removeItem(draftKey);
+    } catch {
+      // 消せなくても問題ない
+    }
     const { ops, score } = diffChars(it.text, answer.value);
     const suggested = gradeFromScore(score);
     // 一致率30%以上のときだけミスとして記録する（それ未満はまだ覚えていない段階なので、ミスノートには入れない）
