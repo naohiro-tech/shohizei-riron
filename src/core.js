@@ -436,7 +436,8 @@ export function validateBackup(data) {
     }
   }
   const mistakes = Array.isArray(data.mistakes) ? data.mistakes.filter((m) => m && m.itemId && Array.isArray(m.types)) : [];
-  return { version: 1, items, states, guide, quizScores, stats, plan, schedule, mistakes };
+  const answers = Array.isArray(data.answers) ? data.answers.filter((a) => a && a.itemId && typeof a.text === 'string') : [];
+  return { version: 1, items, states, guide, quizScores, stats, plan, schedule, mistakes, answers };
 }
 
 // ---------- テーマ名 ----------
@@ -1094,4 +1095,28 @@ export function diffForDisplay(expected, actual) {
   flushPlain();
   while (oi < orig.length) push('missing', orig[oi++]);
   return out;
+}
+
+// ---------- 答案の履歴 ----------
+
+/** 理論ごとに残す答案の数 */
+export const ANSWERS_PER_ITEM = 5;
+
+/** 答案を追加し、理論ごとに新しいものから keep 件だけ残す */
+export function addAnswer(answers, entry, keep = ANSWERS_PER_ITEM) {
+  const list = [...answers, entry];
+  const mine = list.filter((a) => a.itemId === entry.itemId);
+  const drop = new Set(mine.slice(0, Math.max(0, mine.length - keep)));
+  return list.filter((a) => !drop.has(a));
+}
+
+/** 容量が足りないときに、理論ごとに新しいものから keep 件だけ残す */
+export function trimAnswers(answers, keep) {
+  const count = {};
+  const out = [];
+  for (const a of [...answers].reverse()) {
+    count[a.itemId] = (count[a.itemId] ?? 0) + 1;
+    if (count[a.itemId] <= keep) out.push(a);
+  }
+  return out.reverse();
 }
