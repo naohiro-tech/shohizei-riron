@@ -797,7 +797,7 @@ function renderWrite(id) {
     })}
     <p class="hint">本文を見ずに書いてください。空白や改行、全角と半角の違いは採点で無視します。</p>
     <label for="answer" class="sr-only">解答</label>
-    <textarea id="answer" rows="${Math.min(40, Math.max(10, Math.ceil([...stripMarks(it.text)].length / 18)))}" placeholder="ここに理論を書く"></textarea>
+    <textarea id="answer" rows="${Math.min(14, Math.max(8, Math.ceil([...stripMarks(it.text)].length / 30)))}" placeholder="ここに理論を書く"></textarea>
     <p class="write-count" id="write-count" aria-live="polite"></p>
     <div class="study-tools"><button class="btn btn-primary" id="check">答え合わせ</button></div>
     <div id="result"></div>
