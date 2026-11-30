@@ -520,3 +520,17 @@ test('ミスノートと連続再学習', () => {
   assert.ok(judgeMistake('２月 以内', '2月以内'));
   assert.ok(!judgeMistake('', '2月以内'));
 });
+
+import { diffForDisplay } from '../src/core.js';
+
+test('答え合わせの表示は本文の改行と記号のまま', () => {
+  const expected = '次の【場所】により行う。\n(1) 原則（法4③一）\n① 【船舶】の所在地';
+  const actual = '次の場所により行う。(1)原則(法43一)1船舶の住所地';
+  const segs = diffForDisplay(expected, actual);
+  const body = segs.filter((s) => s.type !== 'extra').map((s) => s.text).join('');
+  assert.equal(body, '次の場所により行う。\n(1) 原則（法4③一）\n① 船舶の所在地');
+  assert.ok(segs.some((s) => s.type === 'plain' && s.text.includes('\n')));
+  assert.ok(segs.filter((s) => s.type === 'missing').map((s) => s.text).join('').includes('在'));
+  assert.ok(segs.filter((s) => s.type === 'extra').map((s) => s.text).join('').includes('住'));
+  assert.ok(diffForDisplay('A\nB', 'AB').every((s) => s.type !== 'missing'));
+});

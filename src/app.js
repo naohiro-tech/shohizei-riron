@@ -2,6 +2,8 @@ import {
   blanksFor,
   stripMarks,
   diffChars,
+  normalizeForCompare,
+  diffForDisplay,
   gradeFromScore,
   GRADES,
   schedule,
@@ -796,14 +798,43 @@ function renderWrite(id) {
     })}
     <p class="hint">本文を見ずに書いてください。空白や改行、全角と半角の違いは採点で無視します。</p>
     <label for="answer" class="sr-only">解答</label>
-    <textarea id="answer" rows="10" placeholder="ここに理論を書く"></textarea>
+    <textarea id="answer" rows="${Math.min(14, Math.max(8, Math.ceil([...stripMarks(it.text)].length / 30)))}" placeholder="ここに理論を書く"></textarea>
+    <p class="write-count" id="write-count" aria-live="polite"></p>
     <div class="study-tools"><button class="btn btn-primary" id="check">答え合わせ</button></div>
     <div id="result"></div>
     ${relatedHtml(problemOf(it.no), { compact: true })}
   `;
   bindRecall();
   const answer = document.getElementById('answer');
+  // 書いた分だけ枠が広がる。下書きは端末に保存し、答え合わせまで残す
+  const target = [...normalizeForCompare(it.text)].length;
+  const draftKey = `shohizei-riron-draft-${it.id}`;
+  const counter = document.getElementById('write-count');
+  const grow = () => {
+    answer.style.height = 'auto';
+    answer.style.height = `${answer.scrollHeight + 4}px`;
+    counter.textContent = `${[...normalizeForCompare(answer.value)].length} / ${target}字`;
+  };
+  try {
+    answer.value = localStorage.getItem(draftKey) ?? '';
+  } catch {
+    // 下書きが読めなくても書ける
+  }
+  grow();
+  answer.addEventListener('input', () => {
+    grow();
+    try {
+      localStorage.setItem(draftKey, answer.value);
+    } catch {
+      // 保存できなくても書ける
+    }
+  });
   document.getElementById('check').addEventListener('click', () => {
+    try {
+      localStorage.removeItem(draftKey);
+    } catch {
+      // 消せなくても問題ない
+    }
     const { ops, score } = diffChars(it.text, answer.value);
     const suggested = gradeFromScore(score);
     // 一致率30%以上のときだけミスとして記録する（それ未満はまだ覚えていない段階なので、ミスノートには入れない）
@@ -831,7 +862,9 @@ function renderWrite(id) {
     document.getElementById('result').innerHTML = `
       <div class="score"><b>${score}</b><span>% 一致</span></div>
       <p class="legend"><span class="d-missing">抜け・誤り</span><span class="d-extra">余分</span></p>
-      <div class="theory diff">${ops.map((o) => `<span class="d-${o.type}">${esc(o.text)}</span>`).join('')}</div>
+      <div class="theory diff">${diffForDisplay(it.text, answer.value)
+        .map((o) => (o.type === 'plain' ? esc(o.text) : `<span class="d-${o.type}">${esc(o.text)}</span>`))
+        .join('')}</div>
       ${mistakeList}
       <details><summary>本文を見る</summary><div class="theory">${esc(stripMarks(it.text))}</div></details>
       <h3>評価（目安は ${GRADES[suggested].mark}）</h3>
