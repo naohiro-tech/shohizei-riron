@@ -1049,3 +1049,49 @@ export function mistakeStats(notes) {
     active: notes.filter((n) => n.card && !n.done).length,
   };
 }
+
+/**
+ * 全文書きの答え合わせを、本文の改行・記号のまま表示できる形にする。
+ * 比べるのは diffChars と同じ（空白・改行・全角半角・小さい仮名の違いは無視）。
+ * 返り値: [{ type: 'same'|'missing'|'extra'|'plain', text }]（plain は本文の空白・改行）
+ */
+export function diffForDisplay(expected, actual) {
+  const { ops } = diffChars(expected, actual);
+  const orig = [...stripMarks(expected)];
+  // 本文の1文字ごとに、比べるときの文字（0文字以上）を対応させる
+  const pieces = orig.map((ch) => [...normalizeForCompare(ch)]);
+  const out = [];
+  const push = (type, text) => {
+    const last = out[out.length - 1];
+    if (last && last.type === type) last.text += text;
+    else out.push({ type, text });
+  };
+  let oi = 0; // 本文の位置
+  let used = 0; // 本文の今の文字のうち、すでに対応させた数
+  let bad = false; // 今の文字に抜けが含まれるか
+  const flushPlain = () => {
+    while (oi < orig.length && pieces[oi].length === 0) push('plain', orig[oi++]);
+  };
+  for (const o of ops) {
+    if (o.type === 'extra') {
+      flushPlain();
+      push('extra', o.text);
+      continue;
+    }
+    for (let k = 0; k < [...o.text].length; k++) {
+      flushPlain();
+      if (oi >= orig.length) break;
+      if (o.type === 'missing') bad = true;
+      used++;
+      if (used >= pieces[oi].length) {
+        push(bad ? 'missing' : 'same', orig[oi]);
+        oi++;
+        used = 0;
+        bad = false;
+      }
+    }
+  }
+  flushPlain();
+  while (oi < orig.length) push('missing', orig[oi++]);
+  return out;
+}

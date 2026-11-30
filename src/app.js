@@ -3,6 +3,7 @@ import {
   stripMarks,
   diffChars,
   normalizeForCompare,
+  diffForDisplay,
   gradeFromScore,
   GRADES,
   schedule,
@@ -861,7 +862,9 @@ function renderWrite(id) {
     document.getElementById('result').innerHTML = `
       <div class="score"><b>${score}</b><span>% 一致</span></div>
       <p class="legend"><span class="d-missing">抜け・誤り</span><span class="d-extra">余分</span></p>
-      <div class="theory diff">${ops.map((o) => `<span class="d-${o.type}">${esc(o.text)}</span>`).join('')}</div>
+      <div class="theory diff">${diffForDisplay(it.text, answer.value)
+        .map((o) => (o.type === 'plain' ? esc(o.text) : `<span class="d-${o.type}">${esc(o.text)}</span>`))
+        .join('')}</div>
       ${mistakeList}
       <details><summary>本文を見る</summary><div class="theory">${esc(stripMarks(it.text))}</div></details>
       <h3>評価（目安は ${GRADES[suggested].mark}）</h3>
