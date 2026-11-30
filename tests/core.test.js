@@ -534,3 +534,16 @@ test('答え合わせの表示は本文の改行と記号のまま', () => {
   assert.ok(segs.filter((s) => s.type === 'extra').map((s) => s.text).join('').includes('住'));
   assert.ok(diffForDisplay('A\nB', 'AB').every((s) => s.type !== 'missing'));
 });
+
+import { addAnswer, trimAnswers } from '../src/core.js';
+
+test('答案の履歴：理論ごとに新しい5件まで', () => {
+  let list = [];
+  for (let i = 1; i <= 7; i++) list = addAnswer(list, { itemId: 'a', date: `d${i}`, score: i, text: 't' });
+  list = addAnswer(list, { itemId: 'b', date: 'x', score: 1, text: 't' });
+  assert.equal(list.filter((a) => a.itemId === 'a').length, 5);
+  assert.deepEqual(list.filter((a) => a.itemId === 'a').map((a) => a.date), ['d3', 'd4', 'd5', 'd6', 'd7']);
+  const t = trimAnswers(list, 2);
+  assert.deepEqual(t.filter((a) => a.itemId === 'a').map((a) => a.date), ['d6', 'd7']);
+  assert.equal(t.filter((a) => a.itemId === 'b').length, 1);
+});

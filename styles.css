@@ -541,3 +541,13 @@ html[data-skin="wa"] .m-bubble { border-radius: 2px; }
 .pchip .count { margin-left: auto; font-size: 12px; color: var(--ink-soft); }
 
 .write-count { margin: 4px 0 0; text-align: right; font-size: 12px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+
+/* 答案の履歴 */
+.history { margin-top: 20px; }
+.trend { display: flex; flex-wrap: wrap; gap: 4px; align-items: baseline; font-variant-numeric: tabular-nums; font-weight: 700; color: var(--ink-soft); }
+.trend .now { color: var(--brand); font-size: 18px; }
+.trend .arrow { font-weight: 400; font-size: 12px; }
+.answer-past { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; margin-bottom: 8px; }
+.answer-past summary { display: flex; gap: 12px; align-items: baseline; margin: 0; color: var(--ink); }
+.answer-past .pct { font-weight: 700; color: var(--brand); font-variant-numeric: tabular-nums; }
+.answer-past .len, .answer-past .when { font-size: 13px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }

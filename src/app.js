@@ -4,6 +4,8 @@ import {
   diffChars,
   normalizeForCompare,
   diffForDisplay,
+  addAnswer,
+  trimAnswers,
   gradeFromScore,
   GRADES,
   schedule,
@@ -59,6 +61,7 @@ let data = load();
 if (!data.quizScores) data.quizScores = {};
 if (!data.stats) data.stats = { quizCorrect: 0 };
 if (!Array.isArray(data.mistakes)) data.mistakes = [];
+if (!Array.isArray(data.answers)) data.answers = [];
 const view = document.getElementById('view');
 
 // ---------- 小さな道具 ----------
@@ -69,7 +72,17 @@ const esc = (s) =>
 const findItem = (id) => data.items.find((it) => it.id === id);
 
 function persist() {
-  if (!save(data)) toast('この端末では保存できませんでした。バックアップを書き出してください。');
+  if (save(data)) return;
+  // 容量が足りないときは、古い答案から減らしてもう一度保存する
+  for (const keep of [3, 1, 0]) {
+    if (!data.answers?.length) break;
+    data.answers = trimAnswers(data.answers, keep);
+    if (save(data)) {
+      toast(keep ? `保存の容量が足りないため、答案の履歴を理論ごとに${keep}件までに減らしました` : '保存の容量が足りないため、答案の履歴を消しました');
+      return;
+    }
+  }
+  toast('この端末では保存できませんでした。バックアップを書き出してください。');
 }
 
 function toast(msg) {
@@ -802,6 +815,7 @@ function renderWrite(id) {
     <p class="write-count" id="write-count" aria-live="polite"></p>
     <div class="study-tools"><button class="btn btn-primary" id="check">答え合わせ</button></div>
     <div id="result"></div>
+    <div id="history">${answerHistoryHtml(it)}</div>
     ${relatedHtml(problemOf(it.no), { compact: true })}
   `;
   bindRecall();
@@ -837,6 +851,10 @@ function renderWrite(id) {
     }
     const { ops, score } = diffChars(it.text, answer.value);
     const suggested = gradeFromScore(score);
+    if (answer.value.trim()) {
+      data.answers = addAnswer(data.answers, { itemId: it.id, date: localToday(), at: Date.now(), score, text: answer.value });
+      persist();
+    }
     // 一致率30%以上のときだけミスとして記録する（それ未満はまだ覚えていない段階なので、ミスノートには入れない）
     const found = score >= 30 && score < 100 ? extractMistakes(it.text, answer.value) : [];
     if (found.length) {
@@ -871,6 +889,7 @@ function renderWrite(id) {
       ${gradeButtons(suggested)}
     `;
     bindGrades(it, 'write', score);
+    document.getElementById('history').innerHTML = answerHistoryHtml(it);
     document.getElementById('result').scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
 }
@@ -1561,6 +1580,38 @@ function renderMistakes() {
   `;
 }
 
+
+// ---------- 答案の履歴 ----------
+
+/** 理論ごとの答案の履歴（新しい順）。押すと、その答案の答え合わせを開く */
+function answerHistoryHtml(it) {
+  const list = data.answers.filter((a) => a.itemId === it.id).reverse();
+  if (!list.length) return '';
+  const fmt = (a) => {
+    const [, m, d] = a.date.split('-').map(Number);
+    const t = a.at ? new Date(a.at) : null;
+    return `${m}/${d}${t ? ` ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}` : ''}`;
+  };
+  const scores = [...list].reverse().map((a) => a.score);
+  return `
+    <section class="history">
+      <h3>答案の履歴（直近${list.length}回）</h3>
+      <p class="trend">${scores.map((v, i) => `<span class="${i === scores.length - 1 ? 'now' : ''}">${v}%</span>`).join('<span class="arrow">→</span>')}</p>
+      ${list
+        .map(
+          (a) => `<details class="answer-past">
+          <summary><span class="when">${fmt(a)}</span><span class="pct">${a.score}%</span><span class="len">${[...a.text.replace(/\s/g, '')].length}字</span></summary>
+          <p class="legend"><span class="d-missing">抜け・誤り</span><span class="d-extra">余分</span></p>
+          <div class="theory diff small">${diffForDisplay(it.text, a.text)
+            .map((o) => (o.type === 'plain' ? esc(o.text) : `<span class="d-${o.type}">${esc(o.text)}</span>`))
+            .join('')}</div>
+        </details>`,
+        )
+        .join('')}
+      <p class="hint">理論ごとに新しい${5}回分を、この端末に保存しています。</p>
+    </section>`;
+}
+
 // ---------- 画面: データ ----------
 
 function renderData() {
@@ -1592,7 +1643,7 @@ function renderData() {
     <p class="hint">学習 ${Object.values(data.states).reduce((n, x) => n + (x.history?.length ?? 0), 0)} 回・クイズ正解 ${data.stats.quizCorrect ?? 0} 問で、いまのレベルは Lv.${lv.level}（次まで ${lv.toNext} EXP）です。</p>
     <h2>データ</h2>
     <p>理論と学習記録は、この端末のブラウザの中だけに保存されています。機種変更やブラウザのデータ削除に備えて、ときどきバックアップを書き出してください。</p>
-    <p class="hint">登録済みの理論: ${data.items.length} 件 / 学習記録: ${total} 回</p>
+    <p class="hint">登録済みの理論: ${data.items.length} 件 / 学習記録: ${total} 回 / 答案の履歴: ${data.answers.length} 件（約${Math.ceil(JSON.stringify(data.answers).length / 1024)}KB）</p>
     <div class="form-actions">
       <button class="btn btn-primary" id="export">バックアップを書き出す</button>
       <label class="btn" for="import">バックアップを読み込む</label>

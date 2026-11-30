@@ -9,7 +9,7 @@ export function load() {
     if (raw) {
       const data = JSON.parse(raw);
       if (Array.isArray(data.items)) {
-        return { version: 1, items: data.items, states: data.states ?? {}, guide: data.guide ?? null, quizScores: data.quizScores ?? {}, stats: data.stats ?? { quizCorrect: 0 }, plan: data.plan ?? null, schedule: data.schedule ?? null, mistakes: data.mistakes ?? [] };
+        return { version: 1, items: data.items, states: data.states ?? {}, guide: data.guide ?? null, quizScores: data.quizScores ?? {}, stats: data.stats ?? { quizCorrect: 0 }, plan: data.plan ?? null, schedule: data.schedule ?? null, mistakes: data.mistakes ?? [], answers: data.answers ?? [] };
       }
     }
   } catch {
