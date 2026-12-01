@@ -624,3 +624,10 @@ test('比較: 「、」と「・」の違いは無視する', () => {
   assert.equal(judgeMistake('公共施設等・漁港の所在地', '公共施設等、漁港の所在地'), true);
   assert.equal(judgeMistake('公共施設等・漁場の所在地', '公共施設等、漁港の所在地'), false);
 });
+
+test('ミスノート: 記号だけのミス（「。(」など）は外し、新しくも記録しない', () => {
+  assert.equal(isTrivialMistake({ answer: '。(' }), true);
+  assert.equal(isTrivialMistake({ answer: '(1)' }), false);
+  const notes = addMistakes([], { id: 'a', no: '1-1' }, [{ answer: '。(', wrote: '(', before: '', after: '', types: ['word'] }], '2026-12-01');
+  assert.equal(notes.length, 0);
+});

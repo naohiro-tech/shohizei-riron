@@ -240,7 +240,10 @@ export function headingPath(orig, pos) {
 /** ミスノートのうち、句読点や条文の項・号だけのミス（比べなくなったもの）か */
 export function isTrivialMistake(note) {
   const a = String(note.answer ?? '');
-  if (!a.replace(/[、。，．,・･\s]/g, '')) return true;
+  // 文字（かな・漢字・英数字）が1つもない＝句読点やかっこなどの記号だけのミス
+  // （余分な語句のミスは答えが空なので、書いた語句のほうで判定する）
+  if (!a) return !/[\p{L}\p{N}]/u.test(String(note.wrote ?? ''));
+  if (!/[\p{L}\p{N}]/u.test(a)) return true;
   // 古い記録では項・号が数字になっている（例：（法4③一）→ 法43一）
   return /^[0-9一二三四五六七八九十の、。]+[)）]?$/.test(a) && /[（(][^）)]*[法令規則][0-9の]*$/.test(String(note.before ?? ''));
 }
@@ -1117,6 +1120,7 @@ export function extractMistakes(text, actual) {
 export function addMistakes(notes, item, found, today) {
   const out = notes.map((n) => ({ ...n }));
   for (const f of found) {
+    if (isTrivialMistake(f)) continue; // 記号だけのミスは記録しない
     const card = Boolean(f.answer) && [...f.answer].length <= 40;
     const hit = out.find((n) => n.itemId === item.id && n.answer === f.answer && f.answer);
     if (hit) {
