@@ -1492,18 +1492,23 @@ function renderFix() {
     view.innerHTML = `
       <p class="crumb"><a class="link" href="#today">今日</a> › ミス直し</p>
       <div class="quiz-progress">${done} / ${total} 完了　（まちがえた問題は最後にもう一度出ます）</div>
-      <div class="quiz-q"><span class="mtype t-${t.id}">${esc(t.label)}</span>
+      <div class="quiz-q fix-q"><span class="mtype t-${t.id}">${esc(t.label)}</span>
 ${esc(n.no)} ${esc(it?.title ?? '')}
-${ctx.path?.length ? `<span class="fix-path">${ctx.path.map(esc).join('　›　')}</span>\n` : ''}${ctx.full ? '' : '…'}${esc(ctx.pre)}<span class="fix-hole">［　？　］</span>${esc(ctx.post)}${ctx.full ? '' : '…'}</div>
+${ctx.full
+  ? `<div class="fix-body" id="fbody">${fullWithHole(it.text, ctx)}</div>`
+  : `…${esc(ctx.pre)}<span class="fix-hole">［　？　］</span>${esc(ctx.post)}…`}</div>
       <form id="fform" class="write-answer" autocomplete="off">
         <label for="fans" class="sr-only">答え</label>
         <input id="fans" type="text" placeholder="［　？　］に入る言葉" required>
         <div class="form-actions"><button class="btn btn-primary" type="submit">答え合わせ</button><button class="btn" type="button" id="fgive">わからない</button></div>
       </form>
-      <div id="feedback"></div>
-      ${it ? `<details class="fix-full" open><summary>この理論の全文（答えは隠れています）</summary><div class="theory small">${fullWithHole(it.text, ctx)}</div></details>` : ''}`;
+      <div id="feedback"></div>`;
+    // 全文の中の［？］が見える位置までスクロールする
+    const body = document.getElementById('fbody');
+    const hole = body?.querySelector('.fix-hole');
+    if (body && hole) body.scrollTop = Math.max(0, hole.offsetTop - body.clientHeight / 3);
     const input = document.getElementById('fans');
-    input.focus();
+    input.focus({ preventScroll: true });
     const answer = (given) => {
       const ok = given !== null && judgeMistake(given, n.answer);
       if (!(id in firstTry)) firstTry[id] = ok;
