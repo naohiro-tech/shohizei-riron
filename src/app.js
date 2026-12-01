@@ -1494,7 +1494,7 @@ function renderFix() {
       <div class="quiz-progress">${done} / ${total} 完了　（まちがえた問題は最後にもう一度出ます）</div>
       <div class="quiz-q"><span class="mtype t-${t.id}">${esc(t.label)}</span>
 ${esc(n.no)} ${esc(it?.title ?? '')}
-${ctx.full ? '' : '…'}${esc(ctx.pre)}<span class="fix-hole">［　？　］</span>${esc(ctx.post)}${ctx.full ? '' : '…'}</div>
+${ctx.path?.length ? `<span class="fix-path">${ctx.path.map(esc).join('　›　')}</span>\n` : ''}${ctx.full ? '' : '…'}${esc(ctx.pre)}<span class="fix-hole">［　？　］</span>${esc(ctx.post)}${ctx.full ? '' : '…'}</div>
       ${it ? `<details class="fix-full"><summary>この理論の全文を見る（答えは隠れています）</summary><div class="theory small">${fullWithHole(it.text, ctx)}</div></details>` : ''}
       <form id="fform" class="write-answer" autocomplete="off">
         <label for="fans" class="sr-only">答え</label>

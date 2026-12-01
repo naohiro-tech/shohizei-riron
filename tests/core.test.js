@@ -599,3 +599,15 @@ test('ミスノート: 句読点や項・号だけのミスは外す', () => {
   assert.equal(isTrivialMistake({ answer: '3一', before: '国内取引とする(法4' }), true);
   assert.equal(isTrivialMistake({ answer: '課税資産の譲渡等', before: 'は、' }), false);
 });
+
+import { headingPath } from '../src/core.js';
+
+test('ミス直し: 箇条書きの中の行には、上の見出しを付ける', () => {
+  const text = '次の場所により行う。\n(1) 原則\n【資産】の所在場所\n(2) 一定の場所\n① 船舶\n(イ) 登録のある船舶\n【登録機関の所在地】（2以上の国で登録している場合には、いずれかの機関の所在地）\n④ 特許権など\n【登録機関の所在地】（2以上の国で登録している場合には、【譲渡・貸付者の住所地】）';
+  const c1 = mistakeContext(text, { answer: 'いずれかの機関の所在地', before: '録している場合には', after: ')' });
+  assert.deepEqual(c1.path, ['(2) 一定の場所', '① 船舶', '(イ) 登録のある船舶']);
+  const c2 = mistakeContext(text, { answer: '譲渡・貸付者の住所地', before: '録している場合には', after: ')' });
+  assert.deepEqual(c2.path, ['(2) 一定の場所', '④ 特許権など']);
+  // 箇条書きでない本文は見出しなし
+  assert.deepEqual(headingPath('事業者は、消費税を納める義務がある。', 3), []);
+});

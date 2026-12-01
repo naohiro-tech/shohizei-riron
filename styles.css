@@ -557,3 +557,4 @@ html[data-skin="wa"] .m-bubble { border-radius: 2px; }
 .fix-full { margin: 10px 0 4px; }
 .fix-full summary { cursor: pointer; color: var(--brand); font-size: 14px; }
 .fix-full .theory { margin-top: 8px; }
+.fix-path { display: inline-block; font: 13px/1.6 var(--sans); color: var(--ink-soft); background: var(--hole); border-radius: 6px; padding: 2px 8px; }

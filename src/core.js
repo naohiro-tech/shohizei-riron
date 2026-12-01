@@ -193,7 +193,38 @@ export function mistakeContext(text, note) {
     else if (CLOSE.includes(c)) depth--;
     else if (c === '。' && depth <= 0) break;
   }
-  return { pre: orig.slice(s, os).join('').trimStart(), post: orig.slice(oe, e).join('').trimEnd(), full: true, start: os, end: oe };
+  return { pre: orig.slice(s, os).join('').trimStart(), post: orig.slice(oe, e).join('').trimEnd(), full: true, start: os, end: oe, path: headingPath(orig, os) };
+}
+
+// 箇条書きの見出しの階層：(1) → ① → (イ)
+const HEAD_LEVELS = [/^[(（][0-9０-９]+[)）]/, /^[①-⑳]/, /^[(（][イロハニホヘトチリヌ][)）]/];
+function headLevel(line) {
+  const t = line.trim();
+  const i = HEAD_LEVELS.findIndex((re) => re.test(t));
+  return i < 0 ? 99 : i;
+}
+
+/**
+ * 本文の位置 pos の行が、どの見出しの下にあるか（例：['(2) 一定の場所（令6①）', '① 船舶', '(イ) 登録のある船舶']）。
+ * 箇条書きの中の短い行だけでは何の話かわからないときに、上の見出しを示すのに使う。
+ */
+export function headingPath(orig, pos) {
+  const chars = Array.isArray(orig) ? orig : [...stripMarks(String(orig))];
+  let ls = pos;
+  while (ls > 0 && chars[ls - 1] !== '\n') ls--;
+  let le = pos;
+  while (le < chars.length && chars[le] !== '\n') le++;
+  let cur = headLevel(chars.slice(ls, le).join(''));
+  const before = chars.slice(0, Math.max(0, ls - 1)).join('').split('\n');
+  const out = [];
+  for (let i = before.length - 1; i >= 0 && cur > 0; i--) {
+    const lv = headLevel(before[i]);
+    if (lv < cur) {
+      out.unshift(before[i].trim());
+      cur = lv;
+    }
+  }
+  return out;
 }
 
 /** ミスノートのうち、句読点や条文の項・号だけのミス（比べなくなったもの）か */
