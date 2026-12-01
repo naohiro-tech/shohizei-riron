@@ -645,3 +645,19 @@ test('ミス直し: 古い記録で答えの端に入った番号（⑬→13）�
   assert.equal(c.answer, '金銭債権\n債権者の譲渡に係る事務所等の所在地');
   assert.equal(judgeMistake('金銭債権 債権者の譲渡に係る事務所等の所在地', c.answer), true);
 });
+
+import { revalidateMistakes } from '../src/core.js';
+
+test('ミスノートの点検: 古いルールのミスを直す・外す', () => {
+  const items = [{ id: 'a', text: '⑫ 【金銭債権】\n【債権者】の譲渡に係る【事務所等の所在地】\n⑬ 【ゴルフ場利用株式等】\n⑭ 上記以外の資産で所在場所が明らかでないもの\n⑤ 公共施設等運営権、漁港水面施設運営権\n【公共施設等、漁港の所在地】' }];
+  const base = { itemId: 'a', no: '1-2-1', card: true, done: false, types: ['swap'] };
+  const out = revalidateMistakes([
+    { ...base, id: 1, answer: '金銭債権債権者の譲渡に係る事務所等の所在地13', wrote: '', before: '', after: 'ゴルフ場利用株式等' }, // 番号が入った → 直す
+    { ...base, id: 2, answer: '4上', wrote: '3上', before: '', after: '記以外の資産で' }, // 番号だけの違い → 外す
+    { ...base, id: 3, answer: '、漁', wrote: '・漁', before: '公共施設等', after: '港の所在地' }, // 読点と中黒 → 外す
+    { ...base, id: 4, answer: '公共施設等、漁港の所在地', wrote: '公共施設等・漁場の所在地', before: '', after: '' }, // 本当のミス → 残す
+  ], items);
+  assert.deepEqual(out.map((n) => n.id), [1, 4]);
+  assert.equal(out[0].answer, '金銭債権\n債権者の譲渡に係る事務所等の所在地');
+  assert.deepEqual(revalidateMistakes(out, items), out, '2回目は変わらない');
+});

@@ -122,6 +122,8 @@ function normChar(c) {
     .normalize('NFKC')
     .replace(/\s+/g, '')
     .replace(/[、。，．,・･]/g, '')
+    .replace(/〔/g, '[')
+    .replace(/〕/g, ']')
     .replace(/[ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ]/g, (k) => SMALL_KANA[k]);
 }
 
@@ -259,6 +261,59 @@ export function headingPath(orig, pos) {
       out.unshift(before[i].trim());
       cur = lv;
     }
+  }
+  return out;
+}
+
+// 答えの両端につく記号（句読点・かっこ・中黒）と、条文の引用の書き出し（「（令」など）
+const EDGE_SYM = /[\s、。，．,・･()（）「」『』［］\[\]【】〔〕]/;
+function trimEdges(str) {
+  let a = [...str];
+  let changed = true;
+  while (changed && a.length) {
+    changed = false;
+    if (EDGE_SYM.test(a[0])) { a.shift(); changed = true; continue; }
+    if (EDGE_SYM.test(a[a.length - 1])) { a.pop(); changed = true; continue; }
+    // 末尾が「（令」「（法」のような条文の引用の書き出しなら外す
+    const tail = a.slice(-2).join('');
+    if (/^[（(][法令規則]$/.test(tail)) { a = a.slice(0, -2); changed = true; }
+  }
+  return a.join('');
+}
+
+/**
+ * ミスノートを今の判定のルールで点検し直す（古いルールで記録したミスを直す）。
+ *   - 本文の中で答えが見つからないもの、記号だけのものは外す
+ *   - 答えを本文のままの形（両端の記号を除く）に直す
+ *   - 今のルール（句読点・中黒・項号・箇条書きの番号を比べない）ではミスにならないものは外す
+ * 返り値: 点検後のミスノート
+ */
+export function revalidateMistakes(notes, items) {
+  const byId = new Map(items.map((it) => [it.id, it]));
+  const out = [];
+  for (const n of notes) {
+    if (!n.answer) { if (!isTrivialMistake(n)) out.push(n); continue; } // 余分な語句（分析用）
+    const it = byId.get(n.itemId);
+    if (!it) continue;
+    const c = mistakeContext(it.text, n);
+    if (!c.full) continue;
+    const answer = trimEdges(c.answer);
+    if (!/[\p{L}\p{N}]/u.test(answer)) continue;
+    const wrote = String(n.wrote ?? '').replace(/^\d{1,2}/, '').replace(/\d{1,2}$/, '');
+    const bare = (x) => normalizeForCompare(x).replace(/[()[\]{}「」『』【】]/g, '');
+    if (wrote && bare(wrote) === bare(answer)) continue;
+    if (answer === n.answer) { out.push(n); continue; }
+    // 答えを直し、前後の手がかりも今の形にする
+    const E = normalizeForCompare(it.text);
+    const key = normalizeForCompare(answer);
+    const pre = normalizeForCompare([...stripMarks(it.text)].slice(0, c.start).join(''));
+    const at = E.indexOf(key, Math.max(0, pre.length - 5));
+    out.push({
+      ...n,
+      answer,
+      before: at >= 0 ? E.slice(Math.max(0, at - 15), at) : n.before,
+      after: at >= 0 ? E.slice(at + key.length, at + key.length + 15) : n.after,
+    });
   }
   return out;
 }

@@ -40,6 +40,7 @@ import {
   judgeMistake,
   mistakeContext,
   isTrivialMistake,
+  revalidateMistakes,
   applyMistakeResult,
   mistakeStats,
   validateSchedule,
@@ -63,8 +64,12 @@ let data = load();
 if (!data.quizScores) data.quizScores = {};
 if (!data.stats) data.stats = { quizCorrect: 0 };
 if (!Array.isArray(data.mistakes)) data.mistakes = [];
-// 句読点や条文の項・号だけのミスは比べなくなったので、ミスノートから外す
-if (data.mistakes.some(isTrivialMistake)) data.mistakes = data.mistakes.filter((n) => !isTrivialMistake(n));
+// ミスノートを今の判定のルールで点検し直す（古いルールで記録した、おかしなミスを直す・外す）
+{
+  const before = JSON.stringify(data.mistakes);
+  data.mistakes = revalidateMistakes(data.mistakes.filter((n) => !isTrivialMistake(n)), data.items);
+  if (JSON.stringify(data.mistakes) !== before) save(data);
+}
 if (!Array.isArray(data.answers)) data.answers = [];
 const view = document.getElementById('view');
 
