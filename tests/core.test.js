@@ -138,7 +138,8 @@ test('印があれば印を優先する', () => {
 test('全文書き: 完全一致は100点', () => {
   const r = diffChars('事業者は消費税を納める。', '事業者は消費税を納める。');
   assert.equal(r.score, 100);
-  assert.deepEqual(r.ops, [{ type: 'same', text: '事業者は消費税を納める。' }]);
+  // 句読点は比べないので、比較用の文字列には入らない
+  assert.deepEqual(r.ops, [{ type: 'same', text: '事業者は消費税を納める' }]);
 });
 
 test('全文書き: 空白・改行・全角半角の違いは無視する', () => {
@@ -546,4 +547,55 @@ test('答案の履歴：理論ごとに新しい5件まで', () => {
   const t = trimAnswers(list, 2);
   assert.deepEqual(t.filter((a) => a.itemId === 'a').map((a) => a.date), ['d6', 'd7']);
   assert.equal(t.filter((a) => a.itemId === 'b').length, 1);
+});
+
+import { normalizeForCompare, mistakeContext, isTrivialMistake } from '../src/core.js';
+
+test('比較: 句読点の違いは無視する', () => {
+  const r = diffChars('事業者は、国内において行つた。', '事業者は国内において行つた');
+  assert.equal(r.score, 100);
+});
+
+test('比較: 条文の引用は「法・令・規と何条か」まで比べ、項・号は比べない', () => {
+  assert.equal(normalizeForCompare('（法4③一）'), '(法4)');
+  assert.equal(normalizeForCompare('（法35の2③）'), '(法35の2)');
+  assert.equal(normalizeForCompare('（法2①七の二）'), '(法2)');
+  assert.equal(normalizeForCompare('（法60④、令75③）'), '(法60令75)');
+  assert.equal(diffChars('…とする（法4③一）。', '…とする（法4）').score, 100);
+  // 何条かが違えばミス
+  assert.ok(diffChars('…とする（法4③一）。', '…とする（法5）').score < 100);
+  // 引用でないかっこ書きの漢数字はそのまま比べる
+  assert.equal(normalizeForCompare('（一の事業）'), '(一の事業)');
+});
+
+test('比較: 項・号を書かなくてもミスノートに入らない', () => {
+  const found = extractMistakes('国内取引とする（法4③一）。', '国内取引とする（法4）');
+  assert.deepEqual(found, []);
+});
+
+test('答え合わせの表示: 条文の項・号と句読点はそのまま（印なし）で表示する', () => {
+  const out = diffForDisplay('とする（法4③一）。', 'とする（法4）');
+  assert.equal(out.map((o) => o.text).join(''), 'とする（法4③一）。');
+  assert.ok(out.every((o) => o.type !== 'missing'));
+});
+
+test('ミス直し: 答えを含む文をまるごと返す', () => {
+  const text = '一　前文。\n二　特定仕入れ（事業として他の者から受けた特定資産の譲渡等をいう。）を行つた事業者が、その特定仕入れを行つた場合。\n三　次の文。';
+  const note = { answer: 'を行つた事業者がその特定仕入れ', before: '特定資産の譲渡等をいう)', after: 'を行つた場合', };
+  const c = mistakeContext(text, note);
+  assert.equal(c.full, true);
+  assert.equal(c.pre, '二　特定仕入れ（事業として他の者から受けた特定資産の譲渡等をいう。）');
+  assert.equal(c.post, 'を行つた場合。');
+  assert.equal([...stripMarks(text)].slice(c.start, c.end).join(''), 'を行つた事業者が、その特定仕入れ');
+});
+
+test('ミス直し: 本文が見つからないときは記録した前後を返す', () => {
+  const c = mistakeContext('まったく別の本文', { answer: '特定仕入れ', before: 'あ', after: 'い' });
+  assert.deepEqual(c, { pre: 'あ', post: 'い', full: false });
+});
+
+test('ミスノート: 句読点や項・号だけのミスは外す', () => {
+  assert.equal(isTrivialMistake({ answer: '、' }), true);
+  assert.equal(isTrivialMistake({ answer: '3一', before: '国内取引とする(法4' }), true);
+  assert.equal(isTrivialMistake({ answer: '課税資産の譲渡等', before: 'は、' }), false);
 });

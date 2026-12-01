@@ -38,6 +38,8 @@ import {
   addMistakes,
   dueMistakes,
   judgeMistake,
+  mistakeContext,
+  isTrivialMistake,
   applyMistakeResult,
   mistakeStats,
   validateSchedule,
@@ -61,6 +63,8 @@ let data = load();
 if (!data.quizScores) data.quizScores = {};
 if (!data.stats) data.stats = { quizCorrect: 0 };
 if (!Array.isArray(data.mistakes)) data.mistakes = [];
+// 句読点や条文の項・号だけのミスは比べなくなったので、ミスノートから外す
+if (data.mistakes.some(isTrivialMistake)) data.mistakes = data.mistakes.filter((n) => !isTrivialMistake(n));
 if (!Array.isArray(data.answers)) data.answers = [];
 const view = document.getElementById('view');
 
@@ -1455,6 +1459,13 @@ function typeOf(id) {
   return MISTAKE_TYPES.find((t) => t.id === id) ?? MISTAKE_TYPES[MISTAKE_TYPES.length - 2];
 }
 
+/** 理論の全文を、ミスの部分だけ［？］にして表示する */
+function fullWithHole(text, ctx) {
+  const body = [...stripMarks(text)];
+  if (!ctx.full) return esc(body.join(''));
+  return `${esc(body.slice(0, ctx.start).join(''))}<span class="fix-hole">［　？　］</span>${esc(body.slice(ctx.end).join(''))}`;
+}
+
 function renderFix() {
   const today = localToday();
   const due = dueMistakes(data.mistakes, today);
@@ -1477,12 +1488,14 @@ function renderFix() {
     const n = data.mistakes.find((x) => x.id === id);
     const it = findItem(n.itemId);
     const t = typeOf(n.types[0]);
+    const ctx = mistakeContext(it?.text, n);
     view.innerHTML = `
       <p class="crumb"><a class="link" href="#today">今日</a> › ミス直し</p>
       <div class="quiz-progress">${done} / ${total} 完了　（まちがえた問題は最後にもう一度出ます）</div>
       <div class="quiz-q"><span class="mtype t-${t.id}">${esc(t.label)}</span>
 ${esc(n.no)} ${esc(it?.title ?? '')}
-…${esc(n.before)}［　？　］${esc(n.after)}…</div>
+${ctx.full ? '' : '…'}${esc(ctx.pre)}<span class="fix-hole">［　？　］</span>${esc(ctx.post)}${ctx.full ? '' : '…'}</div>
+      ${it ? `<details class="fix-full"><summary>この理論の全文を見る（答えは隠れています）</summary><div class="theory small">${fullWithHole(it.text, ctx)}</div></details>` : ''}
       <form id="fform" class="write-answer" autocomplete="off">
         <label for="fans" class="sr-only">答え</label>
         <input id="fans" type="text" placeholder="［　？　］に入る言葉" required>

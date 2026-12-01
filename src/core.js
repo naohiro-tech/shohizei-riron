@@ -92,12 +92,116 @@ export function blanksFor(text, seed = 1) {
 const SMALL_KANA = { ぁ: 'あ', ぃ: 'い', ぅ: 'う', ぇ: 'え', ぉ: 'お', っ: 'つ', ゃ: 'や', ゅ: 'ゆ', ょ: 'よ', ゎ: 'わ',
   ァ: 'ア', ィ: 'イ', ゥ: 'ウ', ェ: 'エ', ォ: 'オ', ッ: 'ツ', ャ: 'ヤ', ュ: 'ユ', ョ: 'ヨ', ヮ: 'ワ' };
 
-/** 比較用に正規化する（空白・改行を除き、全角半角と小さい仮名をそろえる） */
-export function normalizeForCompare(text) {
-  return stripMarks(text)
+// 条文の引用（例：（法4③一）（令46①二）（法35の2③））は「法・令・規と何条か」までを比べ、項（①②）と号（一二）は比べない
+const REF_INNER = /^[\s、,，・法令規則措別表附の0-9０-９①-⑳一二三四五六七八九十]+$/;
+const REF_DROP = /[①-⑳一二三四五六七八九十]/;
+
+/** 条文の引用のうち、比べない文字（項・号）の位置 */
+function refDropMask(chars) {
+  const drop = new Array(chars.length).fill(false);
+  for (let i = 0; i < chars.length; i++) {
+    if (chars[i] !== '（' && chars[i] !== '(') continue;
+    let j = i + 1;
+    while (j < chars.length && !'（）()'.includes(chars[j])) j++;
+    if (j >= chars.length || (chars[j] !== '）' && chars[j] !== ')')) continue;
+    const inner = chars.slice(i + 1, j).join('');
+    if (REF_INNER.test(inner) && /[法令規則]/.test(inner) && /[0-9０-９]/.test(inner)) {
+      for (let k = i + 1; k < j; k++) {
+        if (REF_DROP.test(chars[k])) drop[k] = true;
+        else if (chars[k] === 'の' && k + 1 < j && /[一二三四五六七八九十]/.test(chars[k + 1])) drop[k] = true;
+      }
+    }
+    i = j;
+  }
+  return drop;
+}
+
+/** 1文字を比較用にする（空白と句読点は消し、全角半角と小さい仮名をそろえる） */
+function normChar(c) {
+  return c
     .normalize('NFKC')
     .replace(/\s+/g, '')
-    .replace(/[ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ]/g, (c) => SMALL_KANA[c]);
+    .replace(/[、。，．,]/g, '')
+    .replace(/[ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ]/g, (k) => SMALL_KANA[k]);
+}
+
+/**
+ * 本文（【 】を外したもの）の1文字ごとに、比較用の文字（0文字以上）を返す。
+ * 句読点・空白・条文の項と号は 0 文字になる。
+ */
+export function normPieces(text) {
+  const chars = [...stripMarks(text)];
+  const drop = refDropMask(chars);
+  return chars.map((c, k) => (drop[k] ? '' : normChar(c)));
+}
+
+/** 比較用に正規化する（空白・改行・句読点を除き、全角半角と小さい仮名をそろえ、条文の引用は「何条か」までにする） */
+export function normalizeForCompare(text) {
+  return normPieces(text).join('');
+}
+
+/**
+ * ミス直しで見せる前後の文。本文の中から答えの位置を探し、その文（。か改行まで）をまるごと返す。
+ * 見つからないときは記録した前後15文字を返す。返り値: { pre, post, full, start, end }
+ *   full=本文の中で見つかった、start/end=【 】を外した本文での答えの位置
+ */
+export function mistakeContext(text, note) {
+  const fallback = { pre: note.before ?? '', post: note.after ?? '', full: false };
+  if (!text) return fallback;
+  const orig = [...stripMarks(text)];
+  const pieces = normPieces(text);
+  // 比較用の文字の位置 → 本文の位置
+  const map = [];
+  pieces.forEach((p, k) => {
+    for (let x = 0; x < [...p].length; x++) map.push(k);
+  });
+  const E = pieces.join('');
+  const clean = (s) => normalizeForCompare(String(s ?? ''));
+  const ans = clean(note.answer);
+  if (!ans) return fallback;
+  const bef = clean(note.before);
+  const aft = clean(note.after);
+  let at = -1;
+  for (const [b, a] of [[bef, aft], [bef.slice(-6), aft.slice(0, 6)], [bef.slice(-6), ''], ['', aft.slice(0, 6)]]) {
+    const i = E.indexOf(b + ans + a);
+    if (i >= 0) { at = i + b.length; break; }
+  }
+  if (at < 0) {
+    const i = E.indexOf(ans);
+    if (i < 0 || E.indexOf(ans, i + 1) >= 0) return fallback;
+    at = i;
+  }
+  const os = map[at];
+  const oe = map[at + ans.length - 1] + 1;
+  // かっこの中の「。」では区切らない
+  const OPEN = '（(';
+  const CLOSE = '）)';
+  let s = os;
+  let depth = 0;
+  while (s > 0 && orig[s - 1] !== '\n' && os - s < 160) {
+    const c = orig[s - 1];
+    if (CLOSE.includes(c)) depth++;
+    else if (OPEN.includes(c)) depth--;
+    else if (c === '。' && depth <= 0) break;
+    s--;
+  }
+  let e = oe;
+  depth = 0;
+  while (e < orig.length && orig[e] !== '\n' && e - oe < 160) {
+    const c = orig[e++];
+    if (OPEN.includes(c)) depth++;
+    else if (CLOSE.includes(c)) depth--;
+    else if (c === '。' && depth <= 0) break;
+  }
+  return { pre: orig.slice(s, os).join('').trimStart(), post: orig.slice(oe, e).join('').trimEnd(), full: true, start: os, end: oe };
+}
+
+/** ミスノートのうち、句読点や条文の項・号だけのミス（比べなくなったもの）か */
+export function isTrivialMistake(note) {
+  const a = String(note.answer ?? '');
+  if (!a.replace(/[、。，．,\s]/g, '')) return true;
+  // 古い記録では項・号が数字になっている（例：（法4③一）→ 法43一）
+  return /^[0-9一二三四五六七八九十の、。]+[)）]?$/.test(a) && /[（(][^）)]*[法令規則][0-9の]*$/.test(String(note.before ?? ''));
 }
 
 /**
@@ -1060,7 +1164,7 @@ export function diffForDisplay(expected, actual) {
   const { ops } = diffChars(expected, actual);
   const orig = [...stripMarks(expected)];
   // 本文の1文字ごとに、比べるときの文字（0文字以上）を対応させる
-  const pieces = orig.map((ch) => [...normalizeForCompare(ch)]);
+  const pieces = normPieces(expected).map((p) => [...p]);
   const out = [];
   const push = (type, text) => {
     const last = out[out.length - 1];
