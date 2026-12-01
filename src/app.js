@@ -1495,13 +1495,13 @@ function renderFix() {
       <div class="quiz-q"><span class="mtype t-${t.id}">${esc(t.label)}</span>
 ${esc(n.no)} ${esc(it?.title ?? '')}
 ${ctx.path?.length ? `<span class="fix-path">${ctx.path.map(esc).join('　›　')}</span>\n` : ''}${ctx.full ? '' : '…'}${esc(ctx.pre)}<span class="fix-hole">［　？　］</span>${esc(ctx.post)}${ctx.full ? '' : '…'}</div>
-      ${it ? `<details class="fix-full"><summary>この理論の全文を見る（答えは隠れています）</summary><div class="theory small">${fullWithHole(it.text, ctx)}</div></details>` : ''}
       <form id="fform" class="write-answer" autocomplete="off">
         <label for="fans" class="sr-only">答え</label>
         <input id="fans" type="text" placeholder="［　？　］に入る言葉" required>
         <div class="form-actions"><button class="btn btn-primary" type="submit">答え合わせ</button><button class="btn" type="button" id="fgive">わからない</button></div>
       </form>
-      <div id="feedback"></div>`;
+      <div id="feedback"></div>
+      ${it ? `<details class="fix-full" open><summary>この理論の全文（答えは隠れています）</summary><div class="theory small">${fullWithHole(it.text, ctx)}</div></details>` : ''}`;
     const input = document.getElementById('fans');
     input.focus();
     const answer = (given) => {

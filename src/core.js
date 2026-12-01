@@ -176,17 +176,27 @@ export function mistakeContext(text, note) {
   // かっこの中の「。」では区切らない
   const OPEN = '（(';
   const CLOSE = '）)';
-  let s = os;
-  let depth = 0;
-  while (s > 0 && orig[s - 1] !== '\n' && os - s < 160) {
-    const c = orig[s - 1];
-    if (CLOSE.includes(c)) depth++;
-    else if (OPEN.includes(c)) depth--;
-    else if (c === '。' && depth <= 0) break;
-    s--;
+  // 文の頭まで戻る。答えが文の頭にある（前が短い）ときは、1つ前の文も含める（「ただし」「なお」などの接続詞は前の文がないと意味がわからない）
+  const backSentence = (from) => {
+    let p = from;
+    let depth = 0;
+    while (p > 0 && orig[p - 1] !== '\n' && from - p < 160) {
+      const c = orig[p - 1];
+      if (CLOSE.includes(c)) depth++;
+      else if (OPEN.includes(c)) depth--;
+      else if (c === '。' && depth <= 0) break;
+      p--;
+    }
+    return p;
+  };
+  let s = backSentence(os);
+  if (os - s < 12 && s > 0) {
+    const prev = backSentence(s - 1);
+    // 前の行が箇条書きの見出しなら、見出しは別に示すので含めない
+    if (headLevel(orig.slice(prev, s - 1).join('')) === 99) s = prev;
   }
   let e = oe;
-  depth = 0;
+  let depth = 0;
   while (e < orig.length && orig[e] !== '\n' && e - oe < 160) {
     const c = orig[e++];
     if (OPEN.includes(c)) depth++;
