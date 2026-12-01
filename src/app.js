@@ -1510,7 +1510,9 @@ ${ctx.full
     const input = document.getElementById('fans');
     input.focus({ preventScroll: true });
     const answer = (given) => {
-      const ok = given !== null && judgeMistake(given, n.answer);
+      // 本文の中で見つかったときは、本文のままの答え（行の頭の番号などを除いて比べる）で判定する
+      const correct = ctx.full ? ctx.answer : n.answer;
+      const ok = given !== null && judgeMistake(given, correct);
       if (!(id in firstTry)) firstTry[id] = ok;
       queue.shift();
       if (ok) done++;
@@ -1518,7 +1520,7 @@ ${ctx.full
       input.disabled = true;
       document.querySelectorAll('#fform button').forEach((b) => (b.disabled = true));
       document.getElementById('feedback').innerHTML = `
-        <p class="verdict ${ok ? 'ok' : 'ng'}">${ok ? '正解' : `不正解　正解は「${esc(n.answer)}」`}</p>
+        <p class="verdict ${ok ? 'ok' : 'ng'}">${ok ? '正解' : `不正解　正解は「${esc(correct.trim().replace(/\s*\n\s*/g, ' ／ '))}」`}</p>
         ${n.wrote ? `<p class="hint">前回の全文書きでは「${esc(n.wrote)}」と書いていました（${n.count}回目のミス）。</p>` : n.count > 1 ? `<p class="hint">${n.count}回目のミスです。</p>` : ''}
         ${mascotSay(ok ? 'happy' : 'sad', ok ? `正解！ ${t.label}のミスは、こう覚えるといいよ：${t.tip}` : `おしい！ ${t.tip}`)}
         <p><a class="link" href="#blank-${encodeURIComponent(n.itemId)}">この理論を穴埋めで確認 ›</a></p>

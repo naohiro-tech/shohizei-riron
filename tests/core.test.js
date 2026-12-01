@@ -631,3 +631,17 @@ test('ミスノート: 記号だけのミス（「。(」など）は外し、�
   const notes = addMistakes([], { id: 'a', no: '1-1' }, [{ answer: '。(', wrote: '(', before: '', after: '', types: ['word'] }], '2026-12-01');
   assert.equal(notes.length, 0);
 });
+
+test('比較: 行の頭の箇条書きの番号（①、(1)、(イ)）は比べない', () => {
+  assert.equal(diffChars('① 船舶\n(イ) 登録のある船舶\n(1) 原則', '船舶\n登録のある船舶\n原則').score, 100);
+  // 行の途中の番号はそのまま比べる
+  assert.equal(normalizeForCompare('(1)と(2)の場合'), '(1)と(2)の場合');
+});
+
+test('ミス直し: 古い記録で答えの端に入った番号（⑬→13）は外して本文から探す', () => {
+  const text = '⑫ 【金銭債権】\n【債権者】の譲渡に係る【事務所等の所在地】\n⑬ 【ゴルフ場利用株式等】\nゴルフ場の所在地';
+  const c = mistakeContext(text, { answer: '金銭債権債権者の譲渡に係る事務所等の所在地13', before: '', after: 'ゴルフ場利用株式等' });
+  assert.equal(c.full, true);
+  assert.equal(c.answer, '金銭債権\n債権者の譲渡に係る事務所等の所在地');
+  assert.equal(judgeMistake('金銭債権 債権者の譲渡に係る事務所等の所在地', c.answer), true);
+});

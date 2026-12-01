@@ -132,7 +132,25 @@ function normChar(c) {
 export function normPieces(text) {
   const chars = [...stripMarks(text)];
   const drop = refDropMask(chars);
+  markerDropMask(chars, drop);
   return chars.map((c, k) => (drop[k] ? '' : normChar(c)));
+}
+
+/** 行の頭の箇条書きの番号（①、(1)、(イ) など）は比べない。番号を書いたかどうかはミスにしない */
+function markerDropMask(chars, drop) {
+  for (let i = 0; i < chars.length; i++) {
+    if (i > 0 && chars[i - 1] !== '\n') continue;
+    let k = i;
+    while (k < chars.length && (chars[k] === ' ' || chars[k] === '　')) k++;
+    // 番号のあとに空白か改行があるものだけ（「(1)と(2)の場合」のような文中の番号は比べる）
+    const gap = (x) => x >= chars.length || /[\s　]/.test(chars[x]);
+    if (/[①-⑳]/.test(chars[k] ?? '') && gap(k + 1)) { drop[k] = true; continue; }
+    if (chars[k] === '(' || chars[k] === '（') {
+      let j = k + 1;
+      while (j < chars.length && j - k <= 3 && /[0-9０-９イロハニホヘトチリヌ]/.test(chars[j])) j++;
+      if (j > k + 1 && (chars[j] === ')' || chars[j] === '）') && gap(j + 1)) for (let x = k; x <= j; x++) drop[x] = true;
+    }
+  }
 }
 
 /** 比較用に正規化する（空白・改行・句読点を除き、全角半角と小さい仮名をそろえ、条文の引用は「何条か」までにする） */
@@ -143,7 +161,7 @@ export function normalizeForCompare(text) {
 /**
  * ミス直しで見せる前後の文。本文の中から答えの位置を探し、その文（。か改行まで）をまるごと返す。
  * 見つからないときは記録した前後15文字を返す。返り値: { pre, post, full, start, end }
- *   full=本文の中で見つかった、start/end=【 】を外した本文での答えの位置
+ *   full=本文の中で見つかった、start/end=【 】を外した本文での答えの位置、answer=本文のままの答え
  */
 export function mistakeContext(text, note) {
   const fallback = { pre: note.before ?? '', post: note.after ?? '', full: false };
@@ -157,20 +175,28 @@ export function mistakeContext(text, note) {
   });
   const E = pieces.join('');
   const clean = (s) => normalizeForCompare(String(s ?? ''));
-  const ans = clean(note.answer);
+  let ans = clean(note.answer);
   if (!ans) return fallback;
   const bef = clean(note.before);
   const aft = clean(note.after);
-  let at = -1;
-  for (const [b, a] of [[bef, aft], [bef.slice(-6), aft.slice(0, 6)], [bef.slice(-6), ''], ['', aft.slice(0, 6)]]) {
-    const i = E.indexOf(b + ans + a);
-    if (i >= 0) { at = i + b.length; break; }
-  }
+  const find = (x) => {
+    for (const [b, a] of [[bef, aft], [bef.slice(-6), aft.slice(0, 6)], [bef.slice(-6), ''], ['', aft.slice(0, 6)]]) {
+      const i = E.indexOf(b + x + a);
+      if (i >= 0) return i + b.length;
+    }
+    const i = E.indexOf(x);
+    return i < 0 || E.indexOf(x, i + 1) >= 0 ? -1 : i;
+  };
+  let at = find(ans);
   if (at < 0) {
-    const i = E.indexOf(ans);
-    if (i < 0 || E.indexOf(ans, i + 1) >= 0) return fallback;
-    at = i;
+    // 古い記録では、行の頭の番号（⑫⑬など）が数字になって答えの端に入っていることがある
+    const trimmed = ans.replace(/^\d{1,2}/, '').replace(/\d{1,2}$/, '');
+    if (trimmed && trimmed !== ans) {
+      at = find(trimmed);
+      if (at >= 0) ans = trimmed;
+    }
   }
+  if (at < 0) return fallback;
   const os = map[at];
   const oe = map[at + ans.length - 1] + 1;
   // かっこの中の「。」では区切らない
@@ -203,7 +229,7 @@ export function mistakeContext(text, note) {
     else if (CLOSE.includes(c)) depth--;
     else if (c === '。' && depth <= 0) break;
   }
-  return { pre: orig.slice(s, os).join('').trimStart(), post: orig.slice(oe, e).join('').trimEnd(), full: true, start: os, end: oe, path: headingPath(orig, os) };
+  return { pre: orig.slice(s, os).join('').trimStart(), post: orig.slice(oe, e).join('').trimEnd(), full: true, start: os, end: oe, path: headingPath(orig, os), answer: orig.slice(os, oe).join('') };
 }
 
 // 箇条書きの見出しの階層：(1) → ① → (イ)
