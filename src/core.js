@@ -116,12 +116,12 @@ function refDropMask(chars) {
   return drop;
 }
 
-/** 1文字を比較用にする（空白と句読点は消し、全角半角と小さい仮名をそろえる） */
+/** 1文字を比較用にする（空白と句読点・中黒は消し、全角半角と小さい仮名をそろえる） */
 function normChar(c) {
   return c
     .normalize('NFKC')
     .replace(/\s+/g, '')
-    .replace(/[、。，．,]/g, '')
+    .replace(/[、。，．,・･]/g, '')
     .replace(/[ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ]/g, (k) => SMALL_KANA[k]);
 }
 
@@ -240,7 +240,7 @@ export function headingPath(orig, pos) {
 /** ミスノートのうち、句読点や条文の項・号だけのミス（比べなくなったもの）か */
 export function isTrivialMistake(note) {
   const a = String(note.answer ?? '');
-  if (!a.replace(/[、。，．,\s]/g, '')) return true;
+  if (!a.replace(/[、。，．,・･\s]/g, '')) return true;
   // 古い記録では項・号が数字になっている（例：（法4③一）→ 法43一）
   return /^[0-9一二三四五六七八九十の、。]+[)）]?$/.test(a) && /[（(][^）)]*[法令規則][0-9の]*$/.test(String(note.before ?? ''));
 }

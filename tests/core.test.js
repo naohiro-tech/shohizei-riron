@@ -619,3 +619,8 @@ test('ミス直し: 答えが文の頭（接続詞など）なら、1つ前の�
   assert.equal(c.post, '、その住所等がないときは、国外で行われたものとする。');
   assert.deepEqual(c.path, ['(3) 電気通信利用役務の提供']);
 });
+
+test('比較: 「、」と「・」の違いは無視する', () => {
+  assert.equal(judgeMistake('公共施設等・漁港の所在地', '公共施設等、漁港の所在地'), true);
+  assert.equal(judgeMistake('公共施設等・漁場の所在地', '公共施設等、漁港の所在地'), false);
+});
