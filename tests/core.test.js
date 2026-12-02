@@ -21,6 +21,9 @@ import {
   themesIn,
   applyFilter,
   groupByProblem,
+  recallKeywords,
+  judgeRecall,
+  splitItemTitle,
 } from '../src/core.js';
 
 test('番号からテーマと問題を取り出す', () => {
@@ -660,4 +663,29 @@ test('ミスノートの点検: 古いルールのミスを直す・外す', () 
   assert.deepEqual(out.map((n) => n.id), [1, 4]);
   assert.equal(out[0].answer, '金銭債権\n債権者の譲渡に係る事務所等の所在地');
   assert.deepEqual(revalidateMistakes(out, items), out, '2回目は変わらない');
+});
+
+test('思い出す練習: 最初の文の結論と、別の行の具体的な言葉を選ぶ（題名の言葉は除く）', () => {
+  const text = '次の【場所】が【国内にあるかどうか】により行う。\n(1) 原則\n【譲渡・貸付けが行われる時】においてその【資産】が【所在していた場所】\n(2) 一定の場所\n① 船舶\n【登録機関の所在地】（【2以上の国】で登録している場合）';
+  const ks = recallKeywords(text, '国内取引の判定〔1〕資産の譲渡・貸付け');
+  assert.deepEqual(ks.map((k) => k.answer), ['所在していた場所', '登録機関の所在地']);
+  for (const k of ks) assert.equal(k.line.slice(k.pos, k.pos + k.answer.length), k.answer);
+  // 題名にある言葉は選ばない
+  const t2 = '【輸出物品販売場】を経営する事業者が【免税対象物品】の譲渡をした';
+  assert.ok(!recallKeywords(t2, '輸出物品販売場における免税').some((k) => k.answer === '輸出物品販売場'));
+  assert.deepEqual(recallKeywords('印のない本文', ''), []);
+});
+
+test('思い出す練習: 答え合わせは句読点・中黒を無視し、おしいも分ける', () => {
+  assert.equal(judgeRecall('資産の譲渡・貸付け', '資産の譲渡、貸付け'), 'ok');
+  assert.equal(judgeRecall('資産の譲渡・貸付け', '資産の譲渡貸付'), 'near');
+  assert.equal(judgeRecall('役務の提供', '資産'), 'ng');
+  assert.equal(judgeRecall('役務の提供', ''), 'ng');
+  assert.deepEqual(splitItemTitle('〔2〕役務の提供'), { label: '〔2〕', title: '役務の提供' });
+  assert.deepEqual(splitItemTitle('課税の対象'), { label: '', title: '課税の対象' });
+});
+
+test('思い出す練習: 1行だけの理論はキーワードを1つにする（もう一方の答えが見えないように）', () => {
+  const ks = recallKeywords('その【利子を対価とする金銭の貸付けを行う者】の【事務所等の所在地】が国内にあるかどうかにより行う。', '〔4〕利子');
+  assert.equal(ks.length, 1);
 });

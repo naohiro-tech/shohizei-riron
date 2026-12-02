@@ -49,6 +49,9 @@ import {
   seededRandom,
   outlineOf,
   initialsHint,
+  recallKeywords,
+  judgeRecall,
+  splitItemTitle,
   streakDays,
   expOf,
   levelOf,
@@ -814,9 +817,13 @@ function renderWrite(id) {
       <a class="link" href="#blank-${encodeURIComponent(it.id)}">穴埋めに切り替え</a>
     </div>
     <p class="crumb"><a class="link" href="#prob-${encodeURIComponent(problemOf(it.no))}">問題 ${esc(problemOf(it.no))} のページ（関連・覚え方）›</a> ${freqBadge(problemOf(it.no))}</p>
+    <a class="recall-cta" href="#recall-${encodeURIComponent(problemOf(it.no))}">
+      <b>先に「思い出す練習」をする ›</b>
+      <span>見出し → キーワードの順に入力して答え合わせ。それから全文書きに戻ります。</span>
+    </a>
     ${recallBox({
       title: '書く前に思い出す（ヒント）',
-      lead: 'まず何も見ずに、見出しと「誰が・どんなとき・どうなる」を思い浮かべてから書き始めます。詰まったら、ヒントを1つずつ開いてください。',
+      lead: '書いていて詰まったら、ヒントを1つずつ開いてください。見て確認するのも練習のうちです。',
       steps: [
         { label: '趣旨', html: purposeHtml(problemOf(it.no)) },
         { label: '骨組み（見出し）', html: outlineHtml(it, problemOf(it.no)) },
@@ -909,6 +916,175 @@ function renderWrite(id) {
 }
 
 
+// ---------- 画面: 思い出す練習（見出し → キーワード → 全文書き） ----------
+
+const RECALL_MARK = { ok: '○', near: '△', ng: '×' };
+
+function renderRecall(key) {
+  const items = itemsOfProblem(key);
+  if (!items.length) return go('#map');
+  const name = problemName(key);
+  const heads = items.map((it) => ({ it, ...splitItemTitle(shortTitle(it, name)) }));
+  // 見出しの練習は、〔1〕〔2〕…と分かれている問題だけ
+  const headQs = heads.length > 1 && heads.every((h) => h.label && h.title) ? heads : [];
+  const kwGroups = heads
+    .map((h) => ({ ...h, kws: recallKeywords(h.it.text, h.it.title) }))
+    .filter((g) => g.kws.length);
+  const result = { head: [], kw: [] };
+  const crumb = `<p class="crumb"><a class="link" href="#prob-${encodeURIComponent(key)}">問題 ${esc(key)}</a> › 思い出す練習</p>
+    <div class="study-head"><span class="no">${esc(key)}</span><h2>${esc(name)}</h2></div>`;
+  const steps = (cur) => `<ol class="recall-steps">${['見出し', 'キーワード', '全文書き']
+    .map((l, i) => `<li class="${i === cur ? 'cur' : i < cur ? 'done' : ''}">${i + 1}. ${l}</li>`)
+    .join('')}</ol>`;
+  const verdictHtml = (v, answer) =>
+    `<span class="rv rv-${v}">${RECALL_MARK[v]}</span>${v === 'ok' ? '' : `<span class="rv-ans">${v === 'near' ? 'おしい　' : ''}正解：${esc(answer)}</span>`}`;
+
+  // 入力欄で Enter を押したら次の欄へ。最後の欄なら答え合わせ
+  function bindInputs(form, onCheck) {
+    const inputs = [...form.querySelectorAll('input')];
+    inputs.forEach((inp, i) =>
+      inp.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || e.isComposing) return;
+        e.preventDefault();
+        if (inputs[i + 1]) inputs[i + 1].focus();
+        else onCheck();
+      }),
+    );
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      onCheck();
+    });
+  }
+
+  function stageHead() {
+    if (!headQs.length) return stageKw();
+    view.innerHTML = `${crumb}${steps(0)}
+      <p class="hint">何も見ずに、〔1〕〔2〕…の見出しを入力してください。わからない欄は空のままで大丈夫です（答え合わせで正解が出ます）。</p>
+      <form id="rform" class="recall-form" autocomplete="off">
+        ${headQs
+          .map(
+            (h, i) => `<div class="rq"><label for="rh${i}" class="rq-label">${esc(h.label)}</label>
+            <input id="rh${i}" type="text" placeholder="見出し">
+            <div class="rq-res" id="rh${i}-res"></div></div>`,
+          )
+          .join('')}
+        <div class="form-actions"><button class="btn btn-primary" type="submit" id="rcheck">答え合わせ</button></div>
+      </form>
+      <div id="rnext"></div>`;
+    const form = document.getElementById('rform');
+    bindInputs(form, check);
+    document.getElementById('rh0').focus({ preventScroll: true });
+    let checked = false;
+    function check() {
+      if (checked) return;
+      checked = true;
+      headQs.forEach((h, i) => {
+        const inp = document.getElementById(`rh${i}`);
+        const v = judgeRecall(h.title, inp.value);
+        result.head.push({ label: h.label, answer: h.title, v });
+        inp.readOnly = true;
+        document.getElementById(`rh${i}-res`).innerHTML = verdictHtml(v, h.title);
+      });
+      document.getElementById('rcheck').hidden = true;
+      const ok = result.head.filter((r) => r.v === 'ok').length;
+      document.getElementById('rnext').innerHTML = `
+        <p class="verdict ${ok === headQs.length ? 'ok' : 'ng'}">見出し ${ok} / ${headQs.length}</p>
+        <p class="hint">×の見出しは、正解を見て声に出して1回読んでから進みましょう。</p>
+        <button class="btn btn-primary" id="rgo">次へ：キーワード ›</button>`;
+      document.getElementById('rgo').addEventListener('click', stageKw);
+    }
+  }
+
+  function stageKw() {
+    window.scrollTo(0, 0);
+    if (!kwGroups.length) return stageDone();
+    let n = 0;
+    view.innerHTML = `${crumb}${steps(1)}
+      <p class="hint">各〔 〕の決め手になる言葉を入力します。［　？　］に入る言葉を思い出してください。思い出せないときは「頭文字」を押すと1文字目が見えます。</p>
+      <form id="rform" class="recall-form" autocomplete="off">
+        ${kwGroups
+          .map(
+            (g) => `<div class="rk-group"><div class="ol-title">${esc(g.label)} ${esc(g.title)}</div>
+            ${g.kws
+              .map((k) => {
+                const i = n++;
+                const chars = [...k.answer];
+                return `<div class="rq rq-kw">
+                  ${k.heading ? `<div class="rq-head">${esc(k.heading)}</div>` : ''}
+                  <div class="rq-line">${esc(k.line.slice(0, k.pos))}<span class="fix-hole">［　？　］</span>${esc(k.line.slice(k.pos + k.answer.length))}</div>
+                  <div class="rq-row"><label for="rk${i}" class="sr-only">［　？　］に入る言葉</label>
+                    <input id="rk${i}" type="text" placeholder="［　？　］に入る言葉">
+                    <button class="btn btn-small rq-hint" type="button" data-hint="${esc(chars[0] + '〇'.repeat(Math.max(0, chars.length - 1)))}">頭文字</button></div>
+                  <div class="rq-res" id="rk${i}-res"></div>
+                </div>`;
+              })
+              .join('')}</div>`,
+          )
+          .join('')}
+        <div class="form-actions"><button class="btn btn-primary" type="submit" id="rcheck">答え合わせ</button></div>
+      </form>
+      <div id="rnext"></div>`;
+    const flat = kwGroups.flatMap((g) => g.kws.map((k) => ({ ...k, label: g.label })));
+    const form = document.getElementById('rform');
+    form.querySelectorAll('.rq-hint').forEach((b) =>
+      b.addEventListener('click', () => {
+        b.textContent = b.dataset.hint;
+        b.disabled = true;
+      }),
+    );
+    bindInputs(form, check);
+    document.getElementById('rk0').focus({ preventScroll: true });
+    let checked = false;
+    function check() {
+      if (checked) return;
+      checked = true;
+      flat.forEach((k, i) => {
+        const inp = document.getElementById(`rk${i}`);
+        const v = judgeRecall(k.answer, inp.value);
+        result.kw.push({ label: k.label, answer: k.answer, v });
+        inp.readOnly = true;
+        document.getElementById(`rk${i}-res`).innerHTML = verdictHtml(v, k.answer);
+      });
+      form.querySelectorAll('.rq-hint').forEach((b) => (b.hidden = true));
+      document.getElementById('rcheck').hidden = true;
+      const ok = result.kw.filter((r) => r.v === 'ok').length;
+      document.getElementById('rnext').innerHTML = `
+        <p class="verdict ${ok === flat.length ? 'ok' : 'ng'}">キーワード ${ok} / ${flat.length}</p>
+        <button class="btn btn-primary" id="rgo">次へ：全文書き ›</button>`;
+      document.getElementById('rgo').addEventListener('click', stageDone);
+    }
+  }
+
+  function stageDone() {
+    window.scrollTo(0, 0);
+    const miss = [...result.head, ...result.kw].filter((r) => r.v !== 'ok');
+    const sum = (arr) => `${arr.filter((r) => r.v === 'ok').length} / ${arr.length}`;
+    view.innerHTML = `${crumb}${steps(2)}
+      <section class="recall-sum">
+        ${result.head.length ? `<p>見出し <b>${sum(result.head)}</b></p>` : ''}
+        ${result.kw.length ? `<p>キーワード <b>${sum(result.kw)}</b></p>` : ''}
+        ${
+          miss.length
+            ? `<h3>書く前にもう一度見ておく言葉</h3><ul class="recall-miss">${miss
+                .map((r) => `<li><span class="no">${esc(r.label)}</span> ${esc(r.answer)}</li>`)
+                .join('')}</ul>`
+            : '<p class="hint">全部思い出せました。この流れのまま全文書きに進みましょう。</p>'
+        }
+      </section>
+      <p class="hint">見出しとキーワードを思い出した直後に書くと、つながりで残りの文も出てきやすくなります。</p>
+      <ul class="recall-go">${heads
+        .map(
+          (h) => `<li><span class="rg-title"><span class="no">${esc(h.it.no)}</span> ${esc(h.label ? `${h.label}${h.title}` : h.title)}</span>
+          <span class="form-actions"><a class="btn btn-primary btn-small" href="#write-${encodeURIComponent(h.it.id)}">全文書き</a><a class="btn btn-small" href="#blank-${encodeURIComponent(h.it.id)}">穴埋め</a></span></li>`,
+        )
+        .join('')}</ul>
+      <p><button class="btn" id="ragain">もう一度 思い出す練習をする</button></p>`;
+    document.getElementById('ragain').addEventListener('click', () => renderRecall(key));
+  }
+
+  stageHead();
+}
+
 // ---------- 書く前に思い出す（ヒントを1段ずつ開く） ----------
 
 function outlineHtml(it, key) {
@@ -994,9 +1170,13 @@ function renderProblem(key) {
     ${m?.tips?.length ? mascot('normal', 'tip', { tip: m.tips[0] }) : ''}
     ${
       items.length
-        ? recallBox({
-            title: `${key} をまとめて書く前に思い出す`,
-            lead: 'まず何も見ずに、〔1〕〔2〕…の見出しと、それぞれの「誰が・どんなとき・どうなる」を頭の中で並べてみてください。思い出せないところだけ、ヒントを1つずつ開きます。',
+        ? `<a class="recall-cta" href="#recall-${encodeURIComponent(key)}">
+            <b>思い出す練習をはじめる ›</b>
+            <span>① 見出し → ② キーワード → ③ 全文書き の順に、入力して答え合わせします。</span>
+          </a>` +
+          recallBox({
+            title: `${key} の骨組みを見て確認する（ヒント）`,
+            lead: '入力せずに見て確認したいときは、ヒントを1つずつ開きます。',
             open: false,
             steps: [
               { label: '骨組み（見出し）', html: items.map((it) => outlineHtml(it, key)).join('') },
@@ -1808,7 +1988,7 @@ function route() {
   const h = decodeURIComponent(location.hash.slice(1)) || 'today';
   const [name, ...rest] = h.split('-');
   const id = rest.join('-');
-  const navName = { prob: 'map', tips: 'map', quiznum: 'quiz', quizg: 'quiz', blank: 'today', write: 'today', fix: 'today', mistakes: 'quiz' }[name] ?? name;
+  const navName = { prob: 'map', tips: 'map', quiznum: 'quiz', quizg: 'quiz', blank: 'today', write: 'today', recall: 'today', fix: 'today', mistakes: 'quiz' }[name] ?? name;
   document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('active', a.dataset.nav === navName));
   window.scrollTo(0, 0);
   switch (name) {
@@ -1824,6 +2004,8 @@ function route() {
       return renderBlank(id);
     case 'write':
       return renderWrite(id);
+    case 'recall':
+      return renderRecall(id);
     case 'data':
       return renderData();
     case 'map':

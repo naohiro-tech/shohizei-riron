@@ -557,3 +557,38 @@ html[data-skin="wa"] .m-bubble { border-radius: 2px; }
 /* ミス直し：理論の全文を穴埋めの形で出す。長い理論は枠の中でスクロールし、最初は［？］の位置を見せる */
 .fix-body { position: relative; margin-top: 8px; max-height: 46vh; overflow-y: auto; font-size: 15px; line-height: 1.95; padding-right: 4px; border-top: 1px solid var(--line); padding-top: 8px; }
 .fix-body .fix-hole { background: var(--shu-soft); border-radius: 4px; padding: 0 2px; }
+
+/* 思い出す練習（見出し → キーワード → 全文書き） */
+.recall-cta { display: grid; gap: 2px; margin: 12px 0; padding: 12px 16px; border-radius: var(--radius); background: var(--brand-soft); border: 1.5px solid var(--brand); color: var(--ink); text-decoration: none; }
+.recall-cta b { color: var(--brand); font-size: 16px; }
+.recall-cta span { font-size: 13px; color: var(--ink-soft); }
+.recall-steps { display: flex; gap: 6px; list-style: none; padding: 0; margin: 10px 0 12px; font-size: 13px; }
+.recall-steps li { flex: 1; text-align: center; padding: 6px 4px; border-radius: 999px; background: var(--hole); color: var(--ink-soft); }
+.recall-steps li.cur { background: var(--brand); color: #fff; font-weight: 700; }
+.recall-steps li.done { background: var(--brand-soft); color: var(--brand); }
+.recall-form .rq { margin: 10px 0; }
+.recall-form .rq:not(.rq-kw) { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 4px 10px; }
+.recall-form .rq:not(.rq-kw) .rq-res { grid-column: 2; }
+.rq-label { font-weight: 700; color: var(--brand); font-size: 16px; }
+.recall-form input[type="text"] { width: 100%; min-width: 0; font-size: 16px; }
+.rk-group { margin: 14px 0 4px; padding-top: 4px; border-top: 1px solid var(--line); }
+.rq-head { font-size: 13px; color: var(--ink-soft); }
+.rq-line { font-family: var(--serif); line-height: 1.9; font-size: 15px; margin: 2px 0 6px; overflow-wrap: anywhere; }
+.rq-line .fix-hole { background: var(--shu-soft); border-radius: 4px; padding: 0 2px; }
+.rq-row { display: flex; gap: 8px; align-items: center; }
+.rq-row input { flex: 1; }
+.btn-small { padding: 6px 10px; font-size: 13px; min-height: 0; }
+.rq-res { font-size: 14px; margin-top: 4px; }
+.rq-res:empty { display: none; }
+.rv { font-weight: 900; font-size: 17px; margin-right: 6px; }
+.rv-ok { color: var(--ok); }
+.rv-near { color: var(--brand); }
+.rv-ng { color: var(--shu); }
+.rv-ans { color: var(--ink); }
+.recall-sum { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; margin: 10px 0; }
+.recall-sum p { margin: 2px 0; }
+.recall-sum b { font-size: 18px; color: var(--brand); }
+.recall-miss { margin: 4px 0 0; padding-left: 1.2em; }
+.recall-go { list-style: none; padding: 0; margin: 8px 0; }
+.recall-go li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.rg-title { font-size: 14px; }

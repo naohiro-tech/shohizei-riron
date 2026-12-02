@@ -939,6 +939,86 @@ export function initialsHint(text, seed = 1) {
     .join('');
 }
 
+// ---------- 思い出す練習（見出し → キーワード） ----------
+
+// 決め手になりにくい言葉（どの理論にも出てくる述語など）
+const WEAK_WORDS = new Set(
+  ['除く', '含む', '課する', 'ある', 'ない', '限る', 'みなす', 'いう', '行う', '行った', 'この限りでない', '消費税', '事業者',
+    '国内において', '国外', '要件', '提出', '保存', '適用', '適用されない', '免除する', '控除', '次に掲げるもの以外', '場所',
+    '国内にあるかどうか'].map((w) => normalizeForCompare(w)),
+);
+
+/**
+ * 理論の本文から、その〔 〕の決め手になるキーワードを n 個（最大2個）選ぶ。
+ * 1つ目は最初の文の結論（その文の最後のほうの【 】）、2つ目は別の行のいちばん具体的な【 】（別の行がなければ1つだけ）。
+ * 題名に出てくる言葉と、どの理論にも出てくる述語は選ばない。
+ * 返り値: [{ answer, line, pos, heading }]（line は【 】を外した、その行の文、pos はその中で答えが始まる位置。heading は行が短いときの見出し）
+ */
+export function recallKeywords(text, title = '', n = 2) {
+  const titleN = normalizeForCompare(title);
+  const lines = String(text).split('\n');
+  const rows = [];
+  let heading = '';
+  lines.forEach((raw, li) => {
+    const plain = stripMarks(raw).trim();
+    if (!raw.includes('【')) {
+      if (HEADING.test(raw)) heading = plain;
+      return;
+    }
+    const words = [];
+    const lead = stripMarks(raw).length - stripMarks(raw).trimStart().length;
+    for (const m of raw.matchAll(/【([^【】]+)】/g)) {
+      const w = m[1].trim();
+      const wn = normalizeForCompare(w);
+      const len = [...wn].length;
+      if (len < 3 || WEAK_WORDS.has(wn) || (titleN && titleN.includes(wn))) continue;
+      words.push({ answer: w, len, pos: stripMarks(raw.slice(0, m.index)).length - lead + (m[1].length - m[1].trimStart().length) });
+    }
+    const short = [...plain].length < 14;
+    if (words.length) rows.push({ li, words, line: plain, heading: short && heading !== plain ? heading : '' });
+    if (HEADING.test(raw)) heading = plain;
+  });
+  if (!rows.length) return [];
+  const pick = [];
+  const first = rows[0];
+  pick.push({ row: first, w: first.words[first.words.length - 1] });
+  if (n > 1) {
+    let best = null;
+    for (const r of rows) {
+      for (const w of r.words) {
+        if (normalizeForCompare(w.answer) === normalizeForCompare(pick[0].w.answer)) continue;
+        // 同じ行から2つ出すと、もう一方の答えが見えてしまうので別の行から選ぶ
+        if (r === first) continue;
+        const sc = w.len;
+        if (!best || sc > best.sc) best = { row: r, w, sc };
+      }
+    }
+    if (best) pick.push(best);
+  }
+  return pick
+    .sort((a, b) => a.row.li - b.row.li)
+    .map(({ row, w }) => ({ answer: w.answer, line: row.line, pos: w.pos, heading: row.heading }));
+}
+
+/**
+ * 思い出す練習の答え合わせ。
+ * ok: 同じ（句読点・空白・全角半角の違いは無視）、near: おしい（一致率70%以上）、ng: ちがう
+ */
+export function judgeRecall(answer, input) {
+  const a = normalizeForCompare(answer);
+  const b = normalizeForCompare(input);
+  if (!b) return 'ng';
+  if (a === b) return 'ok';
+  const { score } = diffChars(answer, input);
+  return score >= 70 ? 'near' : 'ng';
+}
+
+/** 「〔1〕資産の譲渡・貸付け」→ { label: '〔1〕', title: '資産の譲渡・貸付け' } */
+export function splitItemTitle(short) {
+  const m = String(short ?? '').match(/^\s*(〔[0-9０-９]+〕)\s*(.*)$/);
+  return m ? { label: m[1], title: m[2].trim() } : { label: '', title: String(short ?? '').trim() };
+}
+
 // ---------- 連続学習日数・経験値 ----------
 
 /** 学習した日が今日（今日まだなら昨日）から何日続いているか */
