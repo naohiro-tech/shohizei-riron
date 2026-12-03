@@ -677,3 +677,16 @@ test('付録データ: 各〔 〕の要点を残し、空のものは外す', ()
   const g = validateGuide({ kind: 'shohizei-guide', problems: { '1-1': { title: 'x', points: { '1-1-1': { sum: '課税の対象', rows: [['誰が', '事業者'], ['空', '']] }, '1-1-2': {} } } } });
   assert.deepEqual(g.problems['1-1'].points, { '1-1-1': { sum: '課税の対象', rows: [['誰が', '事業者']] } });
 });
+
+test('全文書き: 行の頭の番号（①・(1)・1）は書き方が違ってもミスにしない', () => {
+  const ans = '(1) 適格請求書の意義\n① 適格請求書発行事業者の氏名又は名称及び登録番号\n② 行った年月日';
+  for (const input of [
+    '(1)適格請求書の意義\n1適格請求書発行事業者の氏名又は名称及び登録番号\n2行った年月日',
+    '（1）適格請求書の意義\n①適格請求書発行事業者の氏名又は名称及び登録番号\n2. 行った年月日',
+    '適格請求書の意義\n適格請求書発行事業者の氏名又は名称及び登録番号\n行った年月日',
+  ]) assert.equal(normalizeForCompare(input), normalizeForCompare(ans));
+  // 数字が中身のときは比べる
+  assert.notEqual(normalizeForCompare('2月以内'), normalizeForCompare('月以内'));
+  assert.notEqual(normalizeForCompare('1億円以下'), normalizeForCompare('億円以下'));
+  assert.notEqual(normalizeForCompare('(1)と(2)の場合'), normalizeForCompare('と(2)の場合'));
+});

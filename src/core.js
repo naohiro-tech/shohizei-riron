@@ -144,13 +144,22 @@ function markerDropMask(chars, drop) {
     if (i > 0 && chars[i - 1] !== '\n') continue;
     let k = i;
     while (k < chars.length && (chars[k] === ' ' || chars[k] === '　')) k++;
-    // 番号のあとに空白か改行があるものだけ（「(1)と(2)の場合」のような文中の番号は比べる）
-    const gap = (x) => x >= chars.length || /[\s　]/.test(chars[x]);
-    if (/[①-⑳]/.test(chars[k] ?? '') && gap(k + 1)) { drop[k] = true; continue; }
+    // 番号のすぐあとが「と・の・又は・及び」などなら、文の一部とみなして比べる（「(1)と(2)の場合」など）
+    const free = (x) => x >= chars.length || !/[とのにを又及並若]/.test(chars[x]);
+    if (/[①-⑳]/.test(chars[k] ?? '') && free(k + 1)) { drop[k] = true; continue; }
     if (chars[k] === '(' || chars[k] === '（') {
       let j = k + 1;
       while (j < chars.length && j - k <= 3 && /[0-9０-９イロハニホヘトチリヌ]/.test(chars[j])) j++;
-      if (j > k + 1 && (chars[j] === ')' || chars[j] === '）') && gap(j + 1)) for (let x = k; x <= j; x++) drop[x] = true;
+      if (j > k + 1 && (chars[j] === ')' || chars[j] === '）') && free(j + 1)) for (let x = k; x <= j; x++) drop[x] = true;
+      continue;
+    }
+    // 「1適格請求書…」「2. 年月日」のように、①の代わりに数字だけで番号を書いたもの
+    // （「2月以内」「3年」のような数字は比べる）
+    let j = k;
+    while (j < chars.length && j - k < 2 && /[0-9０-９]/.test(chars[j])) j++;
+    if (j > k && j < chars.length && !/[0-9０-９年月日週時分秒歳万億兆千百円％%割倍回人名社個件枚通条項号期以未超カヶか]/.test(chars[j]) && free(j)) {
+      if (/[.．、)）]/.test(chars[j])) j++;
+      for (let x = k; x < j; x++) drop[x] = true;
     }
   }
 }
