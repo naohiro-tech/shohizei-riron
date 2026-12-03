@@ -1772,7 +1772,11 @@ function renderMistakes() {
 
 /** 理論ごとの答案の履歴（新しい順）。押すと、その答案の答え合わせを開く */
 function answerHistoryHtml(it) {
-  const list = data.answers.filter((a) => a.itemId === it.id).reverse();
+  // 一致率は、今の判定のルールで計算し直して表示する（番号の書き方などのルールを直したときに、過去の答案もそろうように）
+  const list = data.answers
+    .filter((a) => a.itemId === it.id)
+    .reverse()
+    .map((a) => ({ ...a, score: diffChars(it.text, a.text).score }));
   if (!list.length) return '';
   const fmt = (a) => {
     const [, m, d] = a.date.split('-').map(Number);
