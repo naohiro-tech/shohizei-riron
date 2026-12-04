@@ -121,7 +121,7 @@ function normChar(c) {
   return c
     .normalize('NFKC')
     .replace(/\s+/g, '')
-    .replace(/[、。，．,・･…‥⋯]/g, '')
+    .replace(/[、。，．,.・･…‥⋯]/g, '')
     .replace(/〔/g, '[')
     .replace(/〕/g, ']')
     .replace(/[ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ]/g, (k) => SMALL_KANA[k]);
@@ -275,7 +275,7 @@ export function headingPath(orig, pos) {
 }
 
 // 答えの両端につく記号（句読点・かっこ・中黒）と、条文の引用の書き出し（「（令」など）
-const EDGE_SYM = /[\s、。，．,・･()（）「」『』［］\[\]【】〔〕]/;
+const EDGE_SYM = /[\s、。，．,.・･…‥⋯()（）「」『』［］\[\]【】〔〕]/;
 function trimEdges(str) {
   let a = [...str];
   let changed = true;

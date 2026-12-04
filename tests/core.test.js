@@ -699,3 +699,11 @@ test('数字クイズ: 「・・・・」「……」の点線はあってもな
   const f = numberFacts([{ id: 'x', no: '1', title: 't', text: '期限は【・・・・・・2月以内】とする' }]);
   assert.equal(f[0].answer, '2月以内');
 });
+
+test('全文書き: 本文の「……」は「・・・・」「....」と書いても、書かなくてもミスにしない', () => {
+  const model = '① 【個人事業者】……その年の【前々年】をいう。';
+  for (const w of ['①個人事業者・・・・その年の前々年をいう。', '①個人事業者....その年の前々年をいう。', '①個人事業者その年の前々年をいう。']) {
+    assert.equal(diffChars(model, w).score, 100, w);
+    assert.equal(judgeMistake(w, model), true, w);
+  }
+});
