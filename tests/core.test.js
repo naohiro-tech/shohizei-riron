@@ -690,3 +690,12 @@ test('全文書き: 行の頭の番号（①・(1)・1）は書き方が違っ�
   assert.notEqual(normalizeForCompare('1億円以下'), normalizeForCompare('億円以下'));
   assert.notEqual(normalizeForCompare('(1)と(2)の場合'), normalizeForCompare('と(2)の場合'));
 });
+
+test('数字クイズ: 「・・・・」「……」の点線はあってもなくても同じ答えにする', () => {
+  assert.equal(judgeNumberAnswer('2月以内', '・・・・・・・2月以内'), 'right');
+  assert.equal(judgeNumberAnswer('・・・・・・・2月以内', '2月以内'), 'right');
+  assert.equal(judgeNumberAnswer('1千万円', '……1千万円'), 'right');
+  assert.equal(judgeNumberAnswer('6.3%', '6.3%'), 'right');
+  const f = numberFacts([{ id: 'x', no: '1', title: 't', text: '期限は【・・・・・・2月以内】とする' }]);
+  assert.equal(f[0].answer, '2月以内');
+});

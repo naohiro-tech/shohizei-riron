@@ -121,7 +121,7 @@ function normChar(c) {
   return c
     .normalize('NFKC')
     .replace(/\s+/g, '')
-    .replace(/[、。，．,・･]/g, '')
+    .replace(/[、。，．,・･…‥⋯]/g, '')
     .replace(/〔/g, '[')
     .replace(/〕/g, ']')
     .replace(/[ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ]/g, (k) => SMALL_KANA[k]);
@@ -805,7 +805,8 @@ export function numberFacts(items) {
         // 短い行や「……」で始まる行は、それだけでは答えられないので前の行も見せる
         const short = [...stripMarks(line)].length < 30 || /^[…・]/.test(line.trim());
         const prompt = short && li > 0 ? `${stripMarks(lines[li - 1])}\n${line}` : line;
-        facts.push({ itemId: it.id, no: it.no, title: it.title, answer: s.text, prompt, context });
+        const answer = s.text.replace(/^[\s・･…‥⋯.．]+|[\s・･…‥⋯.．]+$/g, '').replace(/[・･…‥⋯]{2,}/g, '') || s.text;
+        facts.push({ itemId: it.id, no: it.no, title: it.title, answer, prompt, context });
       });
     });
   }
@@ -819,7 +820,8 @@ const KANJI_DIGIT = { 〇: '0', 一: '1', 二: '2', 三: '3', 四: '4', 五: '5'
  *   全角半角・空白・カンマをそろえ、漢数字を数字に、「1千万」「1000万」を同じ数にする
  */
 export function normalizeNumberText(text) {
-  let s = String(text).normalize('NFKC').replace(/[\s,、]/g, '').replace(/[〇一二三四五六七八九]/g, (c) => KANJI_DIGIT[c]);
+  // 「・・・・」「……」のような点線（リーダー）は答えに含めない
+  let s = String(text).normalize('NFKC').replace(/[\s,、・･…‥⋯·]/g, '').replace(/^\.+|\.+$/g, '').replace(/\.{2,}/g, '').replace(/[〇一二三四五六七八九]/g, (c) => KANJI_DIGIT[c]);
   // 記号は言葉にそろえる（>1千万円 と 1千万円超 を同じ意味として比べる）
   s = s.replace(/≧/g, '以上').replace(/≦/g, '以下').replace(/>/g, '超').replace(/</g, '未満');
   s = s.replace(/十/g, (m, i) => (/\d/.test(s[i - 1] ?? '') ? '' : '1')); // 「十」は 10 として扱う簡易処理
