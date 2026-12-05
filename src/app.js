@@ -395,8 +395,8 @@ function renderToday() {
         <span class="rank rank-${esc(it.rank)}">${esc(it.rank)}</span>
       </div>
       <div class="row-actions">
-        <a class="btn ${review ? 'btn-primary' : ''}" href="#blank-${encodeURIComponent(it.id)}">穴埋め</a>
-        <a class="btn ${review ? '' : 'btn-primary'}" href="#write-${encodeURIComponent(it.id)}">全文書き</a>
+        <a class="btn" href="#blank-${encodeURIComponent(it.id)}">穴埋め</a>
+        <a class="btn btn-primary" href="#write-${encodeURIComponent(it.id)}">全文書き</a>
       </div>
     </li>`;
 
@@ -450,8 +450,8 @@ function renderToday() {
       <span class="check" aria-label="${done ? '済み' : 'まだ'}">${done ? '✓' : ''}</span>
       <div class="row-main"><span class="tag">${label}</span><span class="no">${esc(it.no)}</span><span class="title">${esc(it.title)}</span></div>
       <div class="row-actions">
-        <a class="btn" href="#blank-${encodeURIComponent(it.id)}">穴埋め</a>
-        <a class="btn btn-primary" href="#write-${encodeURIComponent(it.id)}">全文書き</a>
+        <a class="btn ${review ? 'btn-primary' : ''}" href="#blank-${encodeURIComponent(it.id)}">穴埋め</a>
+        <a class="btn ${review ? '' : 'btn-primary'}" href="#write-${encodeURIComponent(it.id)}">全文書き</a>
       </div>
     </li>`;
   };
