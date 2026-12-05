@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   parseBlanks,
+  blankMistakes,
   stripMarks,
   autoBlanks,
   blanksFor,
@@ -706,4 +707,14 @@ test('全文書き: 本文の「……」は「・・・・」「....」と書�
     assert.equal(diffChars(model, w).score, 100, w);
     assert.equal(judgeMistake(w, model), true, w);
   }
+});
+
+test('穴埋め: 間違えた印の穴を、ミスノートの形（答え・前後）にする', () => {
+  const segs = parseBlanks('【基準期間】における【課税売上高】が【1千万円以下】である者');
+  const m = blankMistakes(segs, [2]);
+  assert.equal(m.length, 1);
+  assert.equal(m[0].answer, normalizeForCompare('1千万円以下'));
+  assert.ok(m[0].before.endsWith('が'));
+  assert.ok(m[0].after.startsWith('である'));
+  assert.equal(blankMistakes(segs, []).length, 0);
 });

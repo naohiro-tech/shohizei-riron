@@ -36,6 +36,7 @@ import {
   MISTAKE_TYPES,
   extractMistakes,
   addMistakes,
+  blankMistakes,
   dueMistakes,
   judgeMistake,
   mistakeContext,
@@ -752,15 +753,17 @@ function gradeButtons(suggested = null) {
   </div>`;
 }
 
-function bindGrades(it, mode, score = null) {
+function bindGrades(it, mode, score = null, beforeSave = null) {
   view.querySelectorAll('.grade').forEach((btn) =>
     btn.addEventListener('click', () => {
       const grade = Number(btn.dataset.grade);
       const today = localToday();
-      data.states[it.id] = schedule(data.states[it.id], grade, today, mode, score);
+      const extra = beforeSave ? beforeSave(today) : null;
+      data.states[it.id] = schedule(data.states[it.id], grade, today, mode, extra?.score ?? score);
       persist();
       const due = data.states[it.id].due;
-      toast(due === today ? 'もう一度、今日のうちに復習します' : `次の復習は ${fmtDue(due, today)} です`);
+      const msg = due === today ? 'もう一度、今日のうちに復習します' : `次の復習は ${fmtDue(due, today)} です`;
+      toast(extra?.note ? `${extra.note}。${msg}` : msg);
       go('#today');
     }),
   );
@@ -777,7 +780,7 @@ function renderBlank(id) {
   const body = segs
     .map((s) =>
       s.blank
-        ? `<button class="hole" data-i="${n++}" aria-label="穴 ${n}。タップで答えを表示">${esc(s.text)}</button>`
+        ? `<button class="hole" data-i="${n++}" aria-label="穴 ${n}。1回押すと答え、もう1回で「間違えた」">${esc(s.text)}</button>`
         : esc(s.text),
     )
     .join('');
@@ -788,24 +791,34 @@ function renderBlank(id) {
       <a class="link" href="#write-${encodeURIComponent(it.id)}">全文書きに切り替え</a>
     </div>
     <p class="crumb"><a class="link" href="#prob-${encodeURIComponent(problemOf(it.no))}">問題 ${esc(problemOf(it.no))} のページ（関連・覚え方）›</a> ${freqBadge(problemOf(it.no))}</p>
-    <p class="hint">穴をタップすると答えが見えます。頭の中で答えてからタップしてください。</p>
+    <p class="hint">頭の中で答えてから穴を押すと、答えが見えます。思い出せなかった・違っていた穴は、<b>もう1回押すと赤</b>になり、評価を押したときにミスノートに入ります（ミス直しで解き直せます）。</p>
     <div class="theory">${body}</div>
     <div class="study-tools">
       <button class="btn" id="reveal">すべて表示</button>
       <button class="btn" id="hide-all">すべて隠す</button>
       <span class="progress" id="progress">0 / ${n}</span>
+      <span class="progress miss" id="miss-count"></span>
     </div>
     <h3>どのくらい覚えていましたか？</h3>
     ${gradeButtons()}
     ${relatedHtml(problemOf(it.no), { compact: true })}
   `;
+  const wrongIdx = () => [...view.querySelectorAll('.hole.wrong')].map((h) => Number(h.dataset.i));
   const update = () => {
     const shown = view.querySelectorAll('.hole.shown').length;
     document.getElementById('progress').textContent = `${shown} / ${n}`;
+    const w = wrongIdx().length;
+    document.getElementById('miss-count').textContent = w ? `間違えた ${w}` : '';
+    // 間違えた穴の割合から、おすすめの評価に印を付ける
+    const sug = n ? gradeFromScore(Math.round(((n - w) / n) * 100)) : null;
+    view.querySelectorAll('.grade').forEach((b) => b.classList.toggle('suggested', w > 0 && Number(b.dataset.grade) === sug));
   };
   view.querySelectorAll('.hole').forEach((h) =>
     h.addEventListener('click', () => {
-      h.classList.toggle('shown');
+      // 1回目：答えを見る → 2回目：間違えた（赤） → 3回目：印を外す
+      if (!h.classList.contains('shown')) h.classList.add('shown');
+      else h.classList.toggle('wrong');
+      h.setAttribute('aria-pressed', h.classList.contains('wrong') ? 'true' : 'false');
       update();
     }),
   );
@@ -814,10 +827,15 @@ function renderBlank(id) {
     update();
   });
   document.getElementById('hide-all').addEventListener('click', () => {
-    view.querySelectorAll('.hole').forEach((h) => h.classList.remove('shown'));
+    view.querySelectorAll('.hole:not(.wrong)').forEach((h) => h.classList.remove('shown'));
     update();
   });
-  bindGrades(it, 'blank');
+  bindGrades(it, 'blank', null, (today) => {
+    const found = blankMistakes(segs, wrongIdx());
+    if (!found.length) return null;
+    data.mistakes = addMistakes(data.mistakes, it, found, today);
+    return { score: Math.round(((n - found.length) / n) * 100), note: `間違えた${found.length}か所をミスノートに入れました` };
+  });
 }
 
 // ---------- 画面: 全文書き ----------

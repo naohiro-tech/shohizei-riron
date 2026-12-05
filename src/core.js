@@ -1242,6 +1242,28 @@ export function extractMistakes(text, actual) {
 }
 
 /**
+ * 穴埋めで「間違えた」印を付けた穴を、ミスノートに入れる形にする（全文書きのミスと同じ形）。
+ * segs: blanksFor の結果、wrong: 間違えた穴の番号（穴だけを0から数えたもの）
+ */
+export function blankMistakes(segs, wrong) {
+  const set = new Set(wrong);
+  let chars = [];
+  const pos = [];
+  for (const s of segs) {
+    const t = [...normalizeForCompare(s.text)];
+    if (s.blank) pos.push([chars.length, chars.length + t.length]);
+    chars = chars.concat(t);
+  }
+  const out = [];
+  pos.forEach(([a, b], i) => {
+    if (!set.has(i) || b <= a) return;
+    const m = { answer: chars.slice(a, b).join(''), wrote: '', before: chars.slice(Math.max(0, a - 15), a).join(''), after: chars.slice(b, b + 15).join('') };
+    out.push({ ...m, types: classifyMistake(m) });
+  });
+  return out;
+}
+
+/**
  * ミスノートに追加する。同じ理論・同じ答えのミスはまとめて回数を数え、段階を最初に戻す。
  * カードは次の日から出題する（40文字を超える長い抜けと余分な語句は分析だけに使う）。
  */
