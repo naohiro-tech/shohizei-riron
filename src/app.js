@@ -259,10 +259,22 @@ function orderedFresh(today) {
   return sortGroups(groupByProblem(applyFilter(own, filter))).flatMap((g) => g.items);
 }
 
+// 今日の範囲に入れる復習の数（期限が古いものから）。残りは翌日以降に回る
+const REVIEW_PER_DAY = 5;
+const PLAN_VERSION = 2;
+
+/** 復習の数を絞る（今日もう学習したものは残す） */
+function capDue(due, today) {
+  const doneToday = (it) => data.states[it.id]?.history?.some((h) => h.date === today);
+  const done = due.filter(doneToday);
+  const rest = due.filter((it) => !doneToday(it)).slice(0, Math.max(0, REVIEW_PER_DAY - done.length));
+  return [...done, ...rest];
+}
+
 /** 今日の範囲を用意する（日付が変わったら作り直す） */
 function ensurePlan(today) {
-  if (!data.plan || data.plan.date !== today) {
-    const { due } = todayQueue(data.items, data.states, today);
+  if (!data.plan || data.plan.date !== today || data.plan.v !== PLAN_VERSION) {
+    const due = capDue(todayQueue(data.items, data.states, today).due, today);
     const sched = data.schedule?.days?.[today];
     if (sched) {
       // 学習スケジュールのとおり：覚える理論はその日の予定、日曜は今週覚えた理論の全文書き
@@ -279,6 +291,7 @@ function ensurePlan(today) {
       const lateIds = late.map((it) => it.id);
       data.plan = {
         date: today,
+        v: PLAN_VERSION,
         fromSchedule: true,
         weeklyIds,
         lateIds,
@@ -286,7 +299,7 @@ function ensurePlan(today) {
         newIds: [...new Set([...lateIds, ...learn.map((it) => it.id)])].filter((id) => !weeklyIds.includes(id)),
       };
     } else {
-      data.plan = makeDailyPlan(today, due, orderedFresh(today), prefs.newPerDay);
+      data.plan = { ...makeDailyPlan(today, due, orderedFresh(today), prefs.newPerDay), v: PLAN_VERSION };
     }
     persist();
   }
@@ -382,8 +395,8 @@ function renderToday() {
         <span class="rank rank-${esc(it.rank)}">${esc(it.rank)}</span>
       </div>
       <div class="row-actions">
-        <a class="btn" href="#blank-${encodeURIComponent(it.id)}">穴埋め</a>
-        <a class="btn btn-primary" href="#write-${encodeURIComponent(it.id)}">全文書き</a>
+        <a class="btn ${review ? 'btn-primary' : ''}" href="#blank-${encodeURIComponent(it.id)}">穴埋め</a>
+        <a class="btn ${review ? '' : 'btn-primary'}" href="#write-${encodeURIComponent(it.id)}">全文書き</a>
       </div>
     </li>`;
 
@@ -431,6 +444,8 @@ function renderToday() {
   }
   const planRow = (it, label) => {
     const done = pr.doneIds.has(it.id);
+    // 復習は穴埋めが基本。全文書きは新しく覚える理論と日曜のまとめで
+    const review = label === '復習';
     return `<li class="plan-row ${done ? 'done' : ''}">
       <span class="check" aria-label="${done ? '済み' : 'まだ'}">${done ? '✓' : ''}</span>
       <div class="row-main"><span class="tag">${label}</span><span class="no">${esc(it.no)}</span><span class="title">${esc(it.title)}</span></div>
@@ -460,6 +475,7 @@ function renderToday() {
         </dl>`
           : ''
       }
+      <p class="hint">復習は穴埋めで十分です（1つ5分ほど）。全文書きは、新しく覚える理論と日曜のまとめのときに。復習は1日${REVIEW_PER_DAY}つまでにして、残りは明日以降に回します。</p>
       <div class="plan-actions">
         ${
           plan.fromSchedule
