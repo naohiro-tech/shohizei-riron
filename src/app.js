@@ -845,9 +845,14 @@ function renderWrite(id) {
   const target = [...normalizeForCompare(it.text)].length;
   const draftKey = `shohizei-riron-draft-${it.id}`;
   const counter = document.getElementById('write-count');
-  const grow = () => {
-    answer.style.height = 'auto';
-    answer.style.height = `${answer.scrollHeight + 4}px`;
+  const grow = (full = false) => {
+    // 書いている途中は枠を広げるだけにする（縮めて測り直すと、ページが一瞬短くなってスクロールが上に戻るため）
+    const se = document.scrollingElement || document.documentElement;
+    const pageY = se.scrollTop;
+    if (full) answer.style.height = 'auto';
+    const h = answer.scrollHeight + 4;
+    if (full || answer.scrollHeight > answer.clientHeight) answer.style.height = `${h}px`;
+    if (se.scrollTop !== pageY) se.scrollTop = pageY;
     counter.textContent = `${[...normalizeForCompare(answer.value)].length} / ${target}字`;
   };
   try {
@@ -855,7 +860,7 @@ function renderWrite(id) {
   } catch {
     // 下書きが読めなくても書ける
   }
-  grow();
+  grow(true);
   answer.addEventListener('input', () => {
     grow();
     try {
