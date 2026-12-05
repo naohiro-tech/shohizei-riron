@@ -36,8 +36,12 @@ import {
   MISTAKE_TYPES,
   extractMistakes,
   addMistakes,
+  blankMistakes,
   dueMistakes,
   judgeMistake,
+  mistakeContext,
+  isTrivialMistake,
+  revalidateMistakes,
   applyMistakeResult,
   mistakeStats,
   validateSchedule,
@@ -46,6 +50,8 @@ import {
   seededRandom,
   outlineOf,
   initialsHint,
+  judgeRecall,
+  splitItemTitle,
   streakDays,
   expOf,
   levelOf,
@@ -61,6 +67,12 @@ let data = load();
 if (!data.quizScores) data.quizScores = {};
 if (!data.stats) data.stats = { quizCorrect: 0 };
 if (!Array.isArray(data.mistakes)) data.mistakes = [];
+// ミスノートを今の判定のルールで点検し直す（古いルールで記録した、おかしなミスを直す・外す）
+{
+  const before = JSON.stringify(data.mistakes);
+  data.mistakes = revalidateMistakes(data.mistakes.filter((n) => !isTrivialMistake(n)), data.items);
+  if (JSON.stringify(data.mistakes) !== before) save(data);
+}
 if (!Array.isArray(data.answers)) data.answers = [];
 const view = document.getElementById('view');
 
@@ -248,10 +260,22 @@ function orderedFresh(today) {
   return sortGroups(groupByProblem(applyFilter(own, filter))).flatMap((g) => g.items);
 }
 
+// 今日の範囲に入れる復習の数（期限が古いものから）。残りは翌日以降に回る
+const REVIEW_PER_DAY = 5;
+const PLAN_VERSION = 2;
+
+/** 復習の数を絞る（今日もう学習したものは残す） */
+function capDue(due, today) {
+  const doneToday = (it) => data.states[it.id]?.history?.some((h) => h.date === today);
+  const done = due.filter(doneToday);
+  const rest = due.filter((it) => !doneToday(it)).slice(0, Math.max(0, REVIEW_PER_DAY - done.length));
+  return [...done, ...rest];
+}
+
 /** 今日の範囲を用意する（日付が変わったら作り直す） */
 function ensurePlan(today) {
-  if (!data.plan || data.plan.date !== today) {
-    const { due } = todayQueue(data.items, data.states, today);
+  if (!data.plan || data.plan.date !== today || data.plan.v !== PLAN_VERSION) {
+    const due = capDue(todayQueue(data.items, data.states, today).due, today);
     const sched = data.schedule?.days?.[today];
     if (sched) {
       // 学習スケジュールのとおり：覚える理論はその日の予定、日曜は今週覚えた理論の全文書き
@@ -268,6 +292,7 @@ function ensurePlan(today) {
       const lateIds = late.map((it) => it.id);
       data.plan = {
         date: today,
+        v: PLAN_VERSION,
         fromSchedule: true,
         weeklyIds,
         lateIds,
@@ -275,7 +300,7 @@ function ensurePlan(today) {
         newIds: [...new Set([...lateIds, ...learn.map((it) => it.id)])].filter((id) => !weeklyIds.includes(id)),
       };
     } else {
-      data.plan = makeDailyPlan(today, due, orderedFresh(today), prefs.newPerDay);
+      data.plan = { ...makeDailyPlan(today, due, orderedFresh(today), prefs.newPerDay), v: PLAN_VERSION };
     }
     persist();
   }
@@ -420,12 +445,14 @@ function renderToday() {
   }
   const planRow = (it, label) => {
     const done = pr.doneIds.has(it.id);
+    // 復習は穴埋めが基本。全文書きは新しく覚える理論と日曜のまとめで
+    const review = label === '復習';
     return `<li class="plan-row ${done ? 'done' : ''}">
       <span class="check" aria-label="${done ? '済み' : 'まだ'}">${done ? '✓' : ''}</span>
       <div class="row-main"><span class="tag">${label}</span><span class="no">${esc(it.no)}</span><span class="title">${esc(it.title)}</span></div>
       <div class="row-actions">
-        <a class="btn" href="#blank-${encodeURIComponent(it.id)}">穴埋め</a>
-        <a class="btn btn-primary" href="#write-${encodeURIComponent(it.id)}">全文書き</a>
+        <a class="btn ${review ? 'btn-primary' : ''}" href="#blank-${encodeURIComponent(it.id)}">穴埋め</a>
+        <a class="btn ${review ? '' : 'btn-primary'}" href="#write-${encodeURIComponent(it.id)}">全文書き</a>
       </div>
     </li>`;
   };
@@ -449,6 +476,7 @@ function renderToday() {
         </dl>`
           : ''
       }
+      <p class="hint">復習は穴埋めで十分です（1つ5分ほど）。全文書きは、新しく覚える理論と日曜のまとめのときに。復習は1日${REVIEW_PER_DAY}つまでにして、残りは明日以降に回します。</p>
       <div class="plan-actions">
         ${
           plan.fromSchedule
@@ -725,15 +753,17 @@ function gradeButtons(suggested = null) {
   </div>`;
 }
 
-function bindGrades(it, mode, score = null) {
+function bindGrades(it, mode, score = null, beforeSave = null) {
   view.querySelectorAll('.grade').forEach((btn) =>
     btn.addEventListener('click', () => {
       const grade = Number(btn.dataset.grade);
       const today = localToday();
-      data.states[it.id] = schedule(data.states[it.id], grade, today, mode, score);
+      const extra = beforeSave ? beforeSave(today) : null;
+      data.states[it.id] = schedule(data.states[it.id], grade, today, mode, extra?.score ?? score);
       persist();
       const due = data.states[it.id].due;
-      toast(due === today ? 'もう一度、今日のうちに復習します' : `次の復習は ${fmtDue(due, today)} です`);
+      const msg = due === today ? 'もう一度、今日のうちに復習します' : `次の復習は ${fmtDue(due, today)} です`;
+      toast(extra?.note ? `${extra.note}。${msg}` : msg);
       go('#today');
     }),
   );
@@ -750,7 +780,7 @@ function renderBlank(id) {
   const body = segs
     .map((s) =>
       s.blank
-        ? `<button class="hole" data-i="${n++}" aria-label="穴 ${n}。タップで答えを表示">${esc(s.text)}</button>`
+        ? `<button class="hole" data-i="${n++}" aria-label="穴 ${n}。1回押すと答え、もう1回で「間違えた」">${esc(s.text)}</button>`
         : esc(s.text),
     )
     .join('');
@@ -761,24 +791,34 @@ function renderBlank(id) {
       <a class="link" href="#write-${encodeURIComponent(it.id)}">全文書きに切り替え</a>
     </div>
     <p class="crumb"><a class="link" href="#prob-${encodeURIComponent(problemOf(it.no))}">問題 ${esc(problemOf(it.no))} のページ（関連・覚え方）›</a> ${freqBadge(problemOf(it.no))}</p>
-    <p class="hint">穴をタップすると答えが見えます。頭の中で答えてからタップしてください。</p>
+    <p class="hint">頭の中で答えてから穴を押すと、答えが見えます。思い出せなかった・違っていた穴は、<b>もう1回押すと赤</b>になり、評価を押したときにミスノートに入ります（ミス直しで解き直せます）。</p>
     <div class="theory">${body}</div>
     <div class="study-tools">
       <button class="btn" id="reveal">すべて表示</button>
       <button class="btn" id="hide-all">すべて隠す</button>
       <span class="progress" id="progress">0 / ${n}</span>
+      <span class="progress miss" id="miss-count"></span>
     </div>
     <h3>どのくらい覚えていましたか？</h3>
     ${gradeButtons()}
     ${relatedHtml(problemOf(it.no), { compact: true })}
   `;
+  const wrongIdx = () => [...view.querySelectorAll('.hole.wrong')].map((h) => Number(h.dataset.i));
   const update = () => {
     const shown = view.querySelectorAll('.hole.shown').length;
     document.getElementById('progress').textContent = `${shown} / ${n}`;
+    const w = wrongIdx().length;
+    document.getElementById('miss-count').textContent = w ? `間違えた ${w}` : '';
+    // 間違えた穴の割合から、おすすめの評価に印を付ける
+    const sug = n ? gradeFromScore(Math.round(((n - w) / n) * 100)) : null;
+    view.querySelectorAll('.grade').forEach((b) => b.classList.toggle('suggested', w > 0 && Number(b.dataset.grade) === sug));
   };
   view.querySelectorAll('.hole').forEach((h) =>
     h.addEventListener('click', () => {
-      h.classList.toggle('shown');
+      // 1回目：答えを見る → 2回目：間違えた（赤） → 3回目：印を外す
+      if (!h.classList.contains('shown')) h.classList.add('shown');
+      else h.classList.toggle('wrong');
+      h.setAttribute('aria-pressed', h.classList.contains('wrong') ? 'true' : 'false');
       update();
     }),
   );
@@ -787,10 +827,15 @@ function renderBlank(id) {
     update();
   });
   document.getElementById('hide-all').addEventListener('click', () => {
-    view.querySelectorAll('.hole').forEach((h) => h.classList.remove('shown'));
+    view.querySelectorAll('.hole:not(.wrong)').forEach((h) => h.classList.remove('shown'));
     update();
   });
-  bindGrades(it, 'blank');
+  bindGrades(it, 'blank', null, (today) => {
+    const found = blankMistakes(segs, wrongIdx());
+    if (!found.length) return null;
+    data.mistakes = addMistakes(data.mistakes, it, found, today);
+    return { score: Math.round(((n - found.length) / n) * 100), note: `間違えた${found.length}か所をミスノートに入れました` };
+  });
 }
 
 // ---------- 画面: 全文書き ----------
@@ -805,11 +850,16 @@ function renderWrite(id) {
       <a class="link" href="#blank-${encodeURIComponent(it.id)}">穴埋めに切り替え</a>
     </div>
     <p class="crumb"><a class="link" href="#prob-${encodeURIComponent(problemOf(it.no))}">問題 ${esc(problemOf(it.no))} のページ（関連・覚え方）›</a> ${freqBadge(problemOf(it.no))}</p>
+    <a class="recall-cta" href="#recall-${encodeURIComponent(problemOf(it.no))}">
+      <b>先に「思い出す練習」をする ›</b>
+      <span>見出しを思い出して、要点（誰が・どんなとき・どうなる）を確認してから書きます。</span>
+    </a>
     ${recallBox({
       title: '書く前に思い出す（ヒント）',
-      lead: 'まず何も見ずに、見出しと「誰が・どんなとき・どうなる」を思い浮かべてから書き始めます。詰まったら、ヒントを1つずつ開いてください。',
+      lead: '書いていて詰まったら、ヒントを1つずつ開いてください。見て確認するのも練習のうちです。',
       steps: [
         { label: '趣旨', html: purposeHtml(problemOf(it.no)) },
+        { label: '要点（誰が・どんなとき・どうなる）', html: pointsHtml(it, problemOf(it.no)) },
         { label: '骨組み（見出し）', html: outlineHtml(it, problemOf(it.no)) },
         { label: 'キーワードの頭文字', html: `<div class="theory small">${esc(initialsHint(it.text))}</div>` },
       ],
@@ -829,9 +879,14 @@ function renderWrite(id) {
   const target = [...normalizeForCompare(it.text)].length;
   const draftKey = `shohizei-riron-draft-${it.id}`;
   const counter = document.getElementById('write-count');
-  const grow = () => {
-    answer.style.height = 'auto';
-    answer.style.height = `${answer.scrollHeight + 4}px`;
+  const grow = (full = false) => {
+    // 書いている途中は枠を広げるだけにする（縮めて測り直すと、ページが一瞬短くなってスクロールが上に戻るため）
+    const se = document.scrollingElement || document.documentElement;
+    const pageY = se.scrollTop;
+    if (full) answer.style.height = 'auto';
+    const h = answer.scrollHeight + 4;
+    if (full || answer.scrollHeight > answer.clientHeight) answer.style.height = `${h}px`;
+    if (se.scrollTop !== pageY) se.scrollTop = pageY;
     counter.textContent = `${[...normalizeForCompare(answer.value)].length} / ${target}字`;
   };
   try {
@@ -839,7 +894,7 @@ function renderWrite(id) {
   } catch {
     // 下書きが読めなくても書ける
   }
-  grow();
+  grow(true);
   answer.addEventListener('input', () => {
     grow();
     try {
@@ -900,6 +955,128 @@ function renderWrite(id) {
 }
 
 
+// ---------- 画面: 思い出す練習（見出し → キーワード → 全文書き） ----------
+
+const RECALL_MARK = { ok: '○', near: '△', ng: '×' };
+
+function renderRecall(key) {
+  const items = itemsOfProblem(key);
+  if (!items.length) return go('#map');
+  const name = problemName(key);
+  const heads = items.map((it) => ({ it, ...splitItemTitle(shortTitle(it, name)) }));
+  // 見出しの練習は、〔1〕〔2〕…と分かれている問題だけ
+  const headQs = heads.length > 1 && heads.every((h) => h.label && h.title) ? heads : [];
+  const result = { head: [] };
+  const crumb = `<p class="crumb"><a class="link" href="#prob-${encodeURIComponent(key)}">問題 ${esc(key)}</a> › 思い出す練習</p>
+    <div class="study-head"><span class="no">${esc(key)}</span><h2>${esc(name)}</h2></div>`;
+  const steps = (cur) => `<ol class="recall-steps">${['見出し', '要点', '全文書き']
+    .map((l, i) => `<li class="${i === cur ? 'cur' : i < cur ? 'done' : ''}">${i + 1}. ${l}</li>`)
+    .join('')}</ol>`;
+  const verdictHtml = (v, answer) =>
+    `<span class="rv rv-${v}">${RECALL_MARK[v]}</span>${v === 'ok' ? '' : `<span class="rv-ans">${v === 'near' ? 'おしい　' : ''}正解：${esc(answer)}</span>`}`;
+
+  // 入力欄で Enter を押したら次の欄へ。最後の欄なら答え合わせ
+  function bindInputs(form, onCheck) {
+    const inputs = [...form.querySelectorAll('input')];
+    inputs.forEach((inp, i) =>
+      inp.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || e.isComposing) return;
+        e.preventDefault();
+        if (inputs[i + 1]) inputs[i + 1].focus();
+        else onCheck();
+      }),
+    );
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      onCheck();
+    });
+  }
+
+  function stageHead() {
+    if (!headQs.length) return stageKw();
+    view.innerHTML = `${crumb}${steps(0)}
+      <p class="hint">何も見ずに、〔1〕〔2〕…の見出しを入力してください。わからない欄は空のままで大丈夫です（答え合わせで正解が出ます）。</p>
+      <form id="rform" class="recall-form" autocomplete="off">
+        ${headQs
+          .map(
+            (h, i) => `<div class="rq"><label for="rh${i}" class="rq-label">${esc(h.label)}</label>
+            <input id="rh${i}" type="text" placeholder="見出し">
+            <div class="rq-res" id="rh${i}-res"></div></div>`,
+          )
+          .join('')}
+        <div class="form-actions"><button class="btn btn-primary" type="submit" id="rcheck">答え合わせ</button></div>
+      </form>
+      <div id="rnext"></div>`;
+    const form = document.getElementById('rform');
+    bindInputs(form, check);
+    document.getElementById('rh0').focus({ preventScroll: true });
+    let checked = false;
+    function check() {
+      if (checked) return;
+      checked = true;
+      headQs.forEach((h, i) => {
+        const inp = document.getElementById(`rh${i}`);
+        const v = judgeRecall(h.title, inp.value);
+        result.head.push({ label: h.label, answer: h.title, v });
+        inp.readOnly = true;
+        document.getElementById(`rh${i}-res`).innerHTML = verdictHtml(v, h.title);
+      });
+      document.getElementById('rcheck').hidden = true;
+      const ok = result.head.filter((r) => r.v === 'ok').length;
+      document.getElementById('rnext').innerHTML = `
+        <p class="verdict ${ok === headQs.length ? 'ok' : 'ng'}">見出し ${ok} / ${headQs.length}</p>
+        <p class="hint">×の見出しは、正解を見て声に出して1回読んでから進みましょう。</p>
+        <button class="btn btn-primary" id="rgo">次へ：要点 ›</button>`;
+      document.getElementById('rgo').addEventListener('click', stageKw);
+    }
+  }
+
+  function stageKw() {
+    window.scrollTo(0, 0);
+    view.innerHTML = `${crumb}${steps(1)}
+      <p class="hint">各〔 〕が「何を決めている規定か」を読みます。見出しごとに、先に自分で「誰が・どんなとき・どうなる」を思い浮かべてから、要点を開いてください。</p>
+      <div class="pt-list">${heads
+        .map(
+          (h, i) => `<details class="pt-item" ${i === 0 ? 'open' : ''}>
+            <summary><span class="no">${esc(h.it.no)}</span> ${esc(h.label ? `${h.label}${h.title}` : h.title)}</summary>
+            ${pointsHtml(h.it, key)}
+          </details>`,
+        )
+        .join('')}</div>
+      <div class="form-actions" style="margin-top:12px"><button class="btn" id="rall">全部開く</button><button class="btn btn-primary" id="rgo">次へ：全文書き ›</button></div>`;
+    document.getElementById('rall').addEventListener('click', () => view.querySelectorAll('.pt-item').forEach((d) => (d.open = true)));
+    document.getElementById('rgo').addEventListener('click', stageDone);
+  }
+
+  function stageDone() {
+    window.scrollTo(0, 0);
+    const miss = result.head.filter((r) => r.v !== 'ok');
+    const sum = (arr) => `${arr.filter((r) => r.v === 'ok').length} / ${arr.length}`;
+    view.innerHTML = `${crumb}${steps(2)}
+      <section class="recall-sum">
+        ${result.head.length ? `<p>見出し <b>${sum(result.head)}</b></p>` : ''}
+        ${
+          miss.length
+            ? `<h3>書く前にもう一度見ておく見出し</h3><ul class="recall-miss">${miss
+                .map((r) => `<li><span class="no">${esc(r.label)}</span> ${esc(r.answer)}</li>`)
+                .join('')}</ul>`
+            : result.head.length ? '<p class="hint">見出しは全部思い出せました。この流れのまま全文書きに進みましょう。</p>' : ''
+        }
+      </section>
+      <p class="hint">見出しと要点を思い出した直後に書くと、つながりで本文も出てきやすくなります。</p>
+      <ul class="recall-go">${heads
+        .map(
+          (h) => `<li><span class="rg-title"><span class="no">${esc(h.it.no)}</span> ${esc(h.label ? `${h.label}${h.title}` : h.title)}</span>
+          <span class="form-actions"><a class="btn btn-primary btn-small" href="#write-${encodeURIComponent(h.it.id)}">全文書き</a><a class="btn btn-small" href="#blank-${encodeURIComponent(h.it.id)}">穴埋め</a></span></li>`,
+        )
+        .join('')}</ul>
+      <p><button class="btn" id="ragain">もう一度 思い出す練習をする</button></p>`;
+    document.getElementById('ragain').addEventListener('click', () => renderRecall(key));
+  }
+
+  stageHead();
+}
+
 // ---------- 書く前に思い出す（ヒントを1段ずつ開く） ----------
 
 function outlineHtml(it, key) {
@@ -948,6 +1125,23 @@ function bindRecall() {
   });
 }
 
+/** 各〔 〕の要点（何の規定か・誰が・どんなとき・どうなる）。なければ骨組み */
+const pointOf = (it) => data.points?.[it.no] ?? metaOf(problemOf(it.no))?.points?.[it.no] ?? null;
+
+function pointsHtml(it, key) {
+  const pt = pointOf(it);
+  if (!pt) {
+    const o = outlineOf(it.text);
+    return o.length
+      ? `<p class="hint">要点はまだありません。骨組み：</p><ul class="outline">${o.map((x) => `<li class="lv${x.level}">${esc(x.mark)} ${esc(x.text)}</li>`).join('')}</ul>`
+      : '<p class="hint">要点はまだありません。</p>';
+  }
+  return `<div class="pt-card">
+    ${pt.sum ? `<p class="pt-sum">${esc(pt.sum)}</p>` : ''}
+    ${pt.rows.length ? `<dl class="pt-rows">${pt.rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}
+  </div>`;
+}
+
 function purposeHtml(key) {
   const p = metaOf(key)?.purpose;
   return p ? `<p>${esc(p)}</p>` : '';
@@ -984,10 +1178,21 @@ function renderProblem(key) {
     ${m?.purpose ? `<section class="purpose-box"><h3>この規定の趣旨</h3><p>${esc(m.purpose)}</p></section>` : ''}
     ${m?.tips?.length ? mascot('normal', 'tip', { tip: m.tips[0] }) : ''}
     ${
+      items.some((it) => pointOf(it))
+        ? `<section class="pt-box"><h3>各〔 〕の要点</h3>${items
+            .map((it) => `<div class="pt-head"><span class="no">${esc(it.no)}</span> ${esc(shortTitle(it, problemName(key)))}</div>${pointsHtml(it, key)}`)
+            .join('')}</section>`
+        : ''
+    }
+    ${
       items.length
-        ? recallBox({
-            title: `${key} をまとめて書く前に思い出す`,
-            lead: 'まず何も見ずに、〔1〕〔2〕…の見出しと、それぞれの「誰が・どんなとき・どうなる」を頭の中で並べてみてください。思い出せないところだけ、ヒントを1つずつ開きます。',
+        ? `<a class="recall-cta" href="#recall-${encodeURIComponent(key)}">
+            <b>思い出す練習をはじめる ›</b>
+            <span>① 見出しを入力 → ② 要点を確認 → ③ 全文書き の順に進みます。</span>
+          </a>` +
+          recallBox({
+            title: `${key} の骨組みを見て確認する（ヒント）`,
+            lead: '入力せずに見て確認したいときは、ヒントを1つずつ開きます。',
             open: false,
             steps: [
               { label: '骨組み（見出し）', html: items.map((it) => outlineHtml(it, key)).join('') },
@@ -1455,6 +1660,13 @@ function typeOf(id) {
   return MISTAKE_TYPES.find((t) => t.id === id) ?? MISTAKE_TYPES[MISTAKE_TYPES.length - 2];
 }
 
+/** 理論の全文を、ミスの部分だけ［？］にして表示する */
+function fullWithHole(text, ctx) {
+  const body = [...stripMarks(text)];
+  if (!ctx.full) return esc(body.join(''));
+  return `${esc(body.slice(0, ctx.start).join(''))}<span class="fix-hole">［　？　］</span>${esc(body.slice(ctx.end).join(''))}`;
+}
+
 function renderFix() {
   const today = localToday();
   const due = dueMistakes(data.mistakes, today);
@@ -1477,22 +1689,31 @@ function renderFix() {
     const n = data.mistakes.find((x) => x.id === id);
     const it = findItem(n.itemId);
     const t = typeOf(n.types[0]);
+    const ctx = mistakeContext(it?.text, n);
     view.innerHTML = `
       <p class="crumb"><a class="link" href="#today">今日</a> › ミス直し</p>
       <div class="quiz-progress">${done} / ${total} 完了　（まちがえた問題は最後にもう一度出ます）</div>
-      <div class="quiz-q"><span class="mtype t-${t.id}">${esc(t.label)}</span>
+      <div class="quiz-q fix-q"><span class="mtype t-${t.id}">${esc(t.label)}</span>
 ${esc(n.no)} ${esc(it?.title ?? '')}
-…${esc(n.before)}［　？　］${esc(n.after)}…</div>
+${ctx.full
+  ? `<div class="fix-body" id="fbody">${fullWithHole(it.text, ctx)}</div>`
+  : `…${esc(ctx.pre)}<span class="fix-hole">［　？　］</span>${esc(ctx.post)}…`}</div>
       <form id="fform" class="write-answer" autocomplete="off">
         <label for="fans" class="sr-only">答え</label>
         <input id="fans" type="text" placeholder="［　？　］に入る言葉" required>
         <div class="form-actions"><button class="btn btn-primary" type="submit">答え合わせ</button><button class="btn" type="button" id="fgive">わからない</button></div>
       </form>
       <div id="feedback"></div>`;
+    // 全文の中の［？］が見える位置までスクロールする
+    const body = document.getElementById('fbody');
+    const hole = body?.querySelector('.fix-hole');
+    if (body && hole) body.scrollTop = Math.max(0, hole.offsetTop - body.clientHeight / 3);
     const input = document.getElementById('fans');
-    input.focus();
+    input.focus({ preventScroll: true });
     const answer = (given) => {
-      const ok = given !== null && judgeMistake(given, n.answer);
+      // 本文の中で見つかったときは、本文のままの答え（行の頭の番号などを除いて比べる）で判定する
+      const correct = ctx.full ? ctx.answer : n.answer;
+      const ok = given !== null && judgeMistake(given, correct);
       if (!(id in firstTry)) firstTry[id] = ok;
       queue.shift();
       if (ok) done++;
@@ -1500,7 +1721,7 @@ ${esc(n.no)} ${esc(it?.title ?? '')}
       input.disabled = true;
       document.querySelectorAll('#fform button').forEach((b) => (b.disabled = true));
       document.getElementById('feedback').innerHTML = `
-        <p class="verdict ${ok ? 'ok' : 'ng'}">${ok ? '正解' : `不正解　正解は「${esc(n.answer)}」`}</p>
+        <p class="verdict ${ok ? 'ok' : 'ng'}">${ok ? '正解' : `不正解　正解は「${esc(correct.trim().replace(/\s*\n\s*/g, ' ／ '))}」`}</p>
         ${n.wrote ? `<p class="hint">前回の全文書きでは「${esc(n.wrote)}」と書いていました（${n.count}回目のミス）。</p>` : n.count > 1 ? `<p class="hint">${n.count}回目のミスです。</p>` : ''}
         ${mascotSay(ok ? 'happy' : 'sad', ok ? `正解！ ${t.label}のミスは、こう覚えるといいよ：${t.tip}` : `おしい！ ${t.tip}`)}
         <p><a class="link" href="#blank-${encodeURIComponent(n.itemId)}">この理論を穴埋めで確認 ›</a></p>
@@ -1590,7 +1811,11 @@ function renderMistakes() {
 
 /** 理論ごとの答案の履歴（新しい順）。押すと、その答案の答え合わせを開く */
 function answerHistoryHtml(it) {
-  const list = data.answers.filter((a) => a.itemId === it.id).reverse();
+  // 一致率は、今の判定のルールで計算し直して表示する（番号の書き方などのルールを直したときに、過去の答案もそろうように）
+  const list = data.answers
+    .filter((a) => a.itemId === it.id)
+    .reverse()
+    .map((a) => ({ ...a, score: diffChars(it.text, a.text).score }));
   if (!list.length) return '';
   const fmt = (a) => {
     const [, m, d] = a.date.split('-').map(Number);
@@ -1783,7 +2008,7 @@ function route() {
   const h = decodeURIComponent(location.hash.slice(1)) || 'today';
   const [name, ...rest] = h.split('-');
   const id = rest.join('-');
-  const navName = { prob: 'map', tips: 'map', quiznum: 'quiz', quizg: 'quiz', blank: 'today', write: 'today', fix: 'today', mistakes: 'quiz' }[name] ?? name;
+  const navName = { prob: 'map', tips: 'map', quiznum: 'quiz', quizg: 'quiz', blank: 'today', write: 'today', recall: 'today', fix: 'today', mistakes: 'quiz' }[name] ?? name;
   document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('active', a.dataset.nav === navName));
   window.scrollTo(0, 0);
   switch (name) {
@@ -1799,6 +2024,8 @@ function route() {
       return renderBlank(id);
     case 'write':
       return renderWrite(id);
+    case 'recall':
+      return renderRecall(id);
     case 'data':
       return renderData();
     case 'map':

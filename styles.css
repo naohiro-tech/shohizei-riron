@@ -147,6 +147,9 @@ textarea { font-family: var(--serif); resize: vertical; }
   padding: 0 4px; margin: 0 1px; cursor: pointer; transition: color .15s, background .15s;
 }
 .hole.shown { color: var(--shu); background: var(--shu-soft); }
+.hole.wrong { color: #fff; background: var(--shu); border-bottom-color: var(--shu); }
+.hole.wrong::after { content: '×'; font-size: .8em; margin-left: 3px; }
+.progress.miss { color: var(--shu); font-weight: 600; }
 .study-tools { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
 .progress { color: var(--ink-soft); font-size: 13px; font-variant-numeric: tabular-nums; }
 
@@ -551,3 +554,49 @@ html[data-skin="wa"] .m-bubble { border-radius: 2px; }
 .answer-past summary { display: flex; gap: 12px; align-items: baseline; margin: 0; color: var(--ink); }
 .answer-past .pct { font-weight: 700; color: var(--brand); font-variant-numeric: tabular-nums; }
 .answer-past .len, .answer-past .when { font-size: 13px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+
+/* ミス直し：前後の文と全文 */
+.fix-hole { color: var(--shu); font-weight: 700; white-space: nowrap; }
+/* ミス直し：理論の全文を穴埋めの形で出す。長い理論は枠の中でスクロールし、最初は［？］の位置を見せる */
+.fix-body { position: relative; margin-top: 8px; max-height: 46vh; overflow-y: auto; font-size: 15px; line-height: 1.95; padding-right: 4px; border-top: 1px solid var(--line); padding-top: 8px; }
+.fix-body .fix-hole { background: var(--shu-soft); border-radius: 4px; padding: 0 2px; }
+
+/* 思い出す練習（見出し → キーワード → 全文書き） */
+.recall-cta { display: grid; gap: 2px; margin: 12px 0; padding: 12px 16px; border-radius: var(--radius); background: var(--brand-soft); border: 1.5px solid var(--brand); color: var(--ink); text-decoration: none; }
+.recall-cta b { color: var(--brand); font-size: 16px; }
+.recall-cta span { font-size: 13px; color: var(--ink-soft); }
+.recall-steps { display: flex; gap: 6px; list-style: none; padding: 0; margin: 10px 0 12px; font-size: 13px; }
+.recall-steps li { flex: 1; text-align: center; padding: 6px 4px; border-radius: 999px; background: var(--hole); color: var(--ink-soft); }
+.recall-steps li.cur { background: var(--brand); color: #fff; font-weight: 700; }
+.recall-steps li.done { background: var(--brand-soft); color: var(--brand); }
+.recall-form .rq { margin: 10px 0; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 4px 10px; }
+.recall-form .rq .rq-res { grid-column: 2; }
+.rq-label { font-weight: 700; color: var(--brand); font-size: 16px; }
+.recall-form input[type="text"] { width: 100%; min-width: 0; font-size: 16px; }
+.rq-res { font-size: 14px; margin-top: 4px; }
+.rq-res:empty { display: none; }
+.rv { font-weight: 900; font-size: 17px; margin-right: 6px; }
+.rv-ok { color: var(--ok); }
+.rv-near { color: var(--brand); }
+.rv-ng { color: var(--shu); }
+.rv-ans { color: var(--ink); }
+.recall-sum { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; margin: 10px 0; }
+.recall-sum p { margin: 2px 0; }
+.recall-sum b { font-size: 18px; color: var(--brand); }
+.recall-miss { margin: 4px 0 0; padding-left: 1.2em; }
+.recall-go { list-style: none; padding: 0; margin: 8px 0; }
+.recall-go li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.rg-title { font-size: 14px; }
+/* 各〔 〕の要点 */
+.pt-box { margin: 14px 0; }
+.pt-head { font-weight: 700; font-size: 14px; margin: 12px 0 4px; }
+.pt-item { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; margin: 8px 0; }
+.pt-item > summary { font-weight: 700; font-size: 15px; cursor: pointer; }
+.pt-item[open] > summary { margin-bottom: 8px; }
+.pt-card { background: var(--surface); border-left: 3px solid var(--brand); border-radius: 6px; padding: 8px 12px; }
+.pt-sum { font-weight: 700; margin: 0 0 6px; line-height: 1.7; }
+.pt-rows { display: grid; grid-template-columns: max-content 1fr; gap: 4px 10px; margin: 0; font-size: 14px; line-height: 1.75; }
+.pt-rows dt { color: var(--brand); font-weight: 700; white-space: nowrap; }
+.pt-rows dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 360px) { .pt-rows { grid-template-columns: 1fr; } .pt-rows dd { margin-bottom: 4px; } }
+.btn-small { padding: 6px 10px; font-size: 13px; min-height: 0; }
