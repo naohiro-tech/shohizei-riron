@@ -1305,8 +1305,10 @@ export function dueMistakes(notes, today) {
 
 /** ミス直しの答え合わせ（空白・全角半角・小さい仮名の違いは無視） */
 export function judgeMistake(input, answer) {
-  const a = normalizeForCompare(input);
-  return a.length > 0 && a === normalizeForCompare(answer);
+  // 段落をまたぐ答えは「もの／外国の機関」のように／で区切って入力してよい
+  const cut = (x) => normalizeForCompare(String(x).replace(/[/／]/g, ''));
+  const a = cut(input);
+  return a.length > 0 && a === cut(answer);
 }
 
 /**

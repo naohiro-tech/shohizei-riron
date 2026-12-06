@@ -718,3 +718,9 @@ test('穴埋め: 間違えた印の穴を、ミスノートの形（答え・前
   assert.ok(m[0].after.startsWith('である'));
   assert.equal(blankMistakes(segs, []).length, 0);
 });
+
+test('ミス直し: 段落をまたぐ答えは、／で区切っても区切らなくても正解', () => {
+  assert.equal(judgeMistake('もの／外国の機関', 'もの\n外国の機関'), true);
+  assert.equal(judgeMistake('もの 外国の機関', 'もの\n外国の機関'), true);
+  assert.equal(judgeMistake('もの', 'もの\n外国の機関'), false);
+});

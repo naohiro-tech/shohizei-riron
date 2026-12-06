@@ -1664,7 +1664,10 @@ function typeOf(id) {
 function fullWithHole(text, ctx) {
   const body = [...stripMarks(text)];
   if (!ctx.full) return esc(body.join(''));
-  return `${esc(body.slice(0, ctx.start).join(''))}<span class="fix-hole">［　？　］</span>${esc(body.slice(ctx.end).join(''))}`;
+  // 答えが段落（改行）をまたぐときは、段落ごとに穴を分けて、本文の改行をそのまま残す
+  const parts = body.slice(ctx.start, ctx.end).join('').split('\n');
+  const holes = parts.map((_, i) => `<span class="fix-hole">［　？${parts.length > 1 ? i + 1 : ''}　］</span>`).join('\n');
+  return `${esc(body.slice(0, ctx.start).join(''))}${holes}${esc(body.slice(ctx.end).join(''))}`;
 }
 
 function renderFix() {
@@ -1700,7 +1703,7 @@ ${ctx.full
   : `…${esc(ctx.pre)}<span class="fix-hole">［　？　］</span>${esc(ctx.post)}…`}</div>
       <form id="fform" class="write-answer" autocomplete="off">
         <label for="fans" class="sr-only">答え</label>
-        <input id="fans" type="text" placeholder="［　？　］に入る言葉" required>
+        <input id="fans" type="text" placeholder="${ctx.full && ctx.answer.includes('\n') ? '［？1］／［？2］のように、／で区切って入力' : '［　？　］に入る言葉'}" required>
         <div class="form-actions"><button class="btn btn-primary" type="submit">答え合わせ</button><button class="btn" type="button" id="fgive">わからない</button></div>
       </form>
       <div id="feedback"></div>`;
