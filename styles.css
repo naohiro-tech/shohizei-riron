@@ -147,10 +147,9 @@ textarea { font-family: var(--serif); resize: vertical; }
   padding: 0 4px; margin: 0 1px; cursor: pointer; transition: color .15s, background .15s;
 }
 .hole.shown { color: var(--shu); background: var(--shu-soft); }
-.hole.wrong { color: #fff; background: var(--shu); border-bottom-color: var(--shu); }
-.hole.wrong::after { content: '×'; font-size: .8em; margin-left: 3px; }
-.hole.wrong:not(.shown) { color: transparent; background: var(--hole); border-bottom-color: var(--shu); }
-.hole.wrong:not(.shown)::after { color: var(--shu); }
+.hole.wrong { border-bottom-color: var(--shu); }
+.hole.red { color: #fff; background: var(--shu); border-bottom-color: var(--shu); }
+.hole.red::after { content: '×'; font-size: .8em; margin-left: 3px; }
 .progress.miss { color: var(--shu); font-weight: 600; }
 .study-tools { display: flex; align-items: center; gap: 8px 12px; margin-top: 12px; flex-wrap: wrap; }
 .study-tools .btn { white-space: nowrap; }

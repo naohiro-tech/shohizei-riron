@@ -791,7 +791,7 @@ function renderBlank(id) {
       <a class="link" href="#write-${encodeURIComponent(it.id)}">全文書きに切り替え</a>
     </div>
     <p class="crumb"><a class="link" href="#prob-${encodeURIComponent(problemOf(it.no))}">問題 ${esc(problemOf(it.no))} のページ（関連・覚え方）›</a> ${freqBadge(problemOf(it.no))}</p>
-    <p class="hint">頭の中で答えてから穴を押すと、答えが見えます。押すたびに「<b>答えを見る → 間違えた（赤） → 隠す</b>」をくり返します。赤にした穴は、隠しても印（赤い下線）が残り、評価を押したときにミスノートに入ります（ミス直しで解き直せます）。</p>
+    <p class="hint">頭の中で答えてから穴を押すと、答えが見えます。押すたびに「<b>答えを見る → 間違えた（赤） → 隠す</b>」をくり返します。一度でも赤にした穴は、隠しても下線が赤く残り、評価を押したときにミスノートに入ります（ミス直しで解き直せます）。</p>
     <div class="theory">${body}</div>
     <div class="study-tools">
       <button class="btn" id="reveal">すべて表示</button>
@@ -819,23 +819,24 @@ function renderBlank(id) {
       // 押すたびに「答えを見る → 間違えた（赤） → 隠す」をくり返す。間違えた印は、隠しても残る
       const step = (Number(h.dataset.step || 0) + 1) % 3;
       h.dataset.step = String(step);
-      if (step === 1) h.classList.add('shown');
-      else if (step === 2) h.classList.add('shown', 'wrong');
-      else h.classList.remove('shown');
+      // 見た目は毎回変わる（答え → 赤 → 隠す）。一度でも赤にした穴は「間違えた」として数える
+      h.classList.toggle('shown', step !== 0);
+      h.classList.toggle('red', step === 2);
+      if (step === 2) h.classList.add('wrong');
       h.setAttribute('aria-pressed', h.classList.contains('wrong') ? 'true' : 'false');
       update();
     }),
   );
   document.getElementById('reveal').addEventListener('click', () => {
-    view.querySelectorAll('.hole').forEach((h) => { h.classList.add('shown'); h.dataset.step = '1'; });
+    view.querySelectorAll('.hole').forEach((h) => { h.classList.add('shown'); h.classList.remove('red'); h.dataset.step = '1'; });
     update();
   });
   document.getElementById('hide-all').addEventListener('click', () => {
-    view.querySelectorAll('.hole').forEach((h) => { h.classList.remove('shown'); h.dataset.step = '0'; });
+    view.querySelectorAll('.hole').forEach((h) => { h.classList.remove('shown', 'red'); h.dataset.step = '0'; });
     update();
   });
   document.getElementById('clear-wrong').addEventListener('click', () => {
-    view.querySelectorAll('.hole.wrong').forEach((h) => { h.classList.remove('wrong'); h.setAttribute('aria-pressed', 'false'); if (h.dataset.step === '2') h.dataset.step = '1'; });
+    view.querySelectorAll('.hole.wrong').forEach((h) => { h.classList.remove('wrong', 'red'); h.setAttribute('aria-pressed', 'false'); if (h.dataset.step === '2') h.dataset.step = '1'; });
     update();
   });
   bindGrades(it, 'blank', null, (today) => {
