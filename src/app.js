@@ -1695,6 +1695,7 @@ function renderFix() {
   const rand = seededRandom(Date.now());
   const queue = due.map((n) => n.id).sort(() => rand() - 0.5);
   const firstTry = {};
+  let grad = 0;
   let done = 0;
   const total = queue.length;
   const show = () => {
@@ -1706,7 +1707,8 @@ function renderFix() {
     const ctx = mistakeContext(it?.text, n);
     view.innerHTML = `
       <p class="crumb"><a class="link" href="#today">今日</a> › ミス直し</p>
-      <div class="quiz-progress">${done} / ${total} 完了　（まちがえた問題は最後にもう一度出ます）</div>
+      <div class="quiz-progress fix-progress"><span>${done} / ${total} 完了　（まちがえた問題は最後にもう一度出ます）</span><a class="btn btn-small" href="#today" title="解いた分は保存されています。残りは次に開いたときに出ます">ここでやめる</a></div>
+      <p class="hint fix-saved">1問ごとに自動で保存しています。途中でやめても、解いた分はそのまま残ります。</p>
       <div class="quiz-q fix-q"><span class="mtype t-${t.id}">${esc(t.label)}</span>
 ${esc(n.no)} ${esc(it?.title ?? '')}
 ${ctx.full
@@ -1728,7 +1730,17 @@ ${ctx.full
       // 本文の中で見つかったときは、本文のままの答え（行の頭の番号などを除いて比べる）で判定する
       const correct = ctx.full ? ctx.answer : n.answer;
       const ok = given !== null && judgeMistake(given, correct);
-      if (!(id in firstTry)) firstTry[id] = ok;
+      if (!(id in firstTry)) {
+        firstTry[id] = ok;
+        // 1回目の結果はその場で保存する（途中でやめても、解いた分は次に出す日が決まる）
+        data.mistakes = data.mistakes.map((x) => {
+          if (x.id !== id) return x;
+          const r = applyMistakeResult(x, ok, today);
+          if (r.done) grad++;
+          return r;
+        });
+        persist();
+      }
       queue.shift();
       if (ok) done++;
       else queue.push(id); // 正解するまで同じ日にくり返す
@@ -1750,16 +1762,8 @@ ${ctx.full
     document.getElementById('fgive').addEventListener('click', () => answer(null));
   };
   const finish = () => {
-    // その日1回目の結果で、次に出す日を決める
-    let grad = 0;
-    data.mistakes = data.mistakes.map((n) => {
-      if (!(n.id in firstTry)) return n;
-      const r = applyMistakeResult(n, firstTry[n.id], today);
-      if (r.done) grad++;
-      return r;
-    });
+    // 次に出す日は、各問の1回目の答え合わせのときに保存ずみ
     const firstOk = Object.values(firstTry).filter(Boolean).length;
-    persist();
     view.innerHTML = `
       <p class="crumb"><a class="link" href="#today">今日</a> › ミス直し</p>
       <div class="score"><b>${firstOk}</b><span>/ ${total} 問を1回目で正解</span></div>
