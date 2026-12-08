@@ -529,7 +529,7 @@ import { diffForDisplay } from '../src/core.js';
 
 test('答え合わせの表示は本文の改行と記号のまま', () => {
   const expected = '次の【場所】により行う。\n(1) 原則（法4③一）\n① 【船舶】の所在地';
-  const actual = '次の場所により行う。(1)原則(法43一)1船舶の住所地';
+  const actual = '次の場所により行う。(1)原則(法4)1船舶の住所地';
   const segs = diffForDisplay(expected, actual);
   const body = segs.filter((s) => s.type !== 'extra').map((s) => s.text).join('');
   assert.equal(body, '次の場所により行う。\n(1) 原則（法4③一）\n① 船舶の所在地');
@@ -559,20 +559,28 @@ test('比較: 句読点の違いは無視する', () => {
   assert.equal(r.score, 100);
 });
 
-test('比較: 条文の引用は「法・令・規と何条か」まで比べ、項・号は比べない', () => {
-  assert.equal(normalizeForCompare('（法4③一）'), '(法4)');
-  assert.equal(normalizeForCompare('（法35の2③）'), '(法35の2)');
-  assert.equal(normalizeForCompare('（法2①七の二）'), '(法2)');
-  assert.equal(normalizeForCompare('（法60④、令75③）'), '(法60令75)');
-  assert.equal(diffChars('…とする（法4③一）。', '…とする（法4）').score, 100);
-  // 何条かが違えばミス
-  assert.ok(diffChars('…とする（法4③一）。', '…とする（法5）').score < 100);
-  // 引用でないかっこ書きの漢数字はそのまま比べる
+test('比較: 条文の引用は点数に入れない（何条かが違っても、書かなくても100%）', () => {
+  assert.equal(normalizeForCompare('とする（法4③一）。'), 'とする');
+  assert.equal(normalizeForCompare('（法60④、令75③）'), '');
+  assert.equal(normalizeForCompare('（令49①、規15の4、平成28年法附則53の2）'), '');
+  assert.equal(diffChars('…とする（法4③一）。', '…とする（法5）').score, 100);
+  assert.equal(diffChars('…とする（法4③一）。', '…とする').score, 100);
+  // 引用でないかっこ書きはそのまま比べる
   assert.equal(normalizeForCompare('（一の事業）'), '(一の事業)');
+  assert.equal(normalizeForCompare('（令和5年10月1日）'), '(令和5年10月1日)');
 });
 
-test('比較: 項・号を書かなくてもミスノートに入らない', () => {
-  const found = extractMistakes('国内取引とする（法4③一）。', '国内取引とする（法4）');
+import { checkRefs } from '../src/core.js';
+
+test('条文の引用: 書けたかを「法・令・規と何条か」までで確かめる', () => {
+  const r = checkRefs('原則（法4③一）。一定の場所（令6①）。', '原則(法4)。一定の場所（令7）');
+  assert.deepEqual(r, [{ ref: '（法4③一）', ok: true }, { ref: '（令6①）', ok: false }]);
+  assert.deepEqual(checkRefs('A（法35の2③）', 'A（法35の2）'), [{ ref: '（法35の2③）', ok: true }]);
+  assert.deepEqual(checkRefs('本文だけ', '本文だけ'), []);
+});
+
+test('比較: 条文の引用はミスノートに入らない', () => {
+  const found = extractMistakes('国内取引とする（法4③一）。', '国内取引とする（法5）');
   assert.deepEqual(found, []);
 });
 

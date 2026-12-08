@@ -92,28 +92,62 @@ export function blanksFor(text, seed = 1) {
 const SMALL_KANA = { ぁ: 'あ', ぃ: 'い', ぅ: 'う', ぇ: 'え', ぉ: 'お', っ: 'つ', ゃ: 'や', ゅ: 'ゆ', ょ: 'よ', ゎ: 'わ',
   ァ: 'ア', ィ: 'イ', ゥ: 'ウ', ェ: 'エ', ォ: 'オ', ッ: 'ツ', ャ: 'ヤ', ュ: 'ユ', ョ: 'ヨ', ヮ: 'ワ' };
 
-// 条文の引用（例：（法4③一）（令46①二）（法35の2③））は「法・令・規と何条か」までを比べ、項（①②）と号（一二）は比べない
-const REF_INNER = /^[\s、,，・法令規則措別表附の0-9０-９①-⑳一二三四五六七八九十]+$/;
+// 条文の引用（例：（法4③一）（令46①二）（法35の2③））は点数・ミスに入れない（比べる文字から外す）。
+// 書けたかどうかは checkRefs で別に表示する（「法・令・規と何条か」まで。項・号は見ない）
+const REF_INNER = /^[\s、,，・法令規則措別表附第平成年の0-9０-９①-⑳一二三四五六七八九十]+$/;
 const REF_DROP = /[①-⑳一二三四五六七八九十]/;
 
-/** 条文の引用のうち、比べない文字（項・号）の位置 */
-function refDropMask(chars) {
-  const drop = new Array(chars.length).fill(false);
+/** かっこの中身が条文の引用か（「令和5年」のような日付は引用ではない） */
+function isRefInner(inner) {
+  return REF_INNER.test(inner) && /^\s*(法|令(?!和)|規|措|平成)/.test(inner) && /[0-9０-９]/.test(inner);
+}
+
+/** 条文の引用の位置 [開きかっこ, 閉じかっこ] の一覧 */
+function refSpans(chars) {
+  const spans = [];
   for (let i = 0; i < chars.length; i++) {
     if (chars[i] !== '（' && chars[i] !== '(') continue;
     let j = i + 1;
     while (j < chars.length && !'（）()'.includes(chars[j])) j++;
     if (j >= chars.length || (chars[j] !== '）' && chars[j] !== ')')) continue;
-    const inner = chars.slice(i + 1, j).join('');
-    if (REF_INNER.test(inner) && /[法令規則]/.test(inner) && /[0-9０-９]/.test(inner)) {
-      for (let k = i + 1; k < j; k++) {
-        if (REF_DROP.test(chars[k])) drop[k] = true;
-        else if (chars[k] === 'の' && k + 1 < j && /[一二三四五六七八九十]/.test(chars[k + 1])) drop[k] = true;
-      }
-    }
+    if (isRefInner(chars.slice(i + 1, j).join(''))) spans.push([i, j]);
     i = j;
   }
+  return spans;
+}
+
+/** 条文の引用を比べる形にする（項・号と空白を外し、全角半角をそろえる）。例：（法4③一）→ 法4 */
+function refKey(inner) {
+  const c = [...inner];
+  return c
+    .filter((ch, k) => !REF_DROP.test(ch) && !(ch === 'の' && /[一二三四五六七八九十]/.test(c[k + 1] ?? '')))
+    .join('')
+    .normalize('NFKC')
+    .replace(/[\s、,，・]/g, '');
+}
+
+/** 条文の引用（かっこ全体）は比べる文字から外す */
+function refDropMask(chars) {
+  const drop = new Array(chars.length).fill(false);
+  for (const [i, j] of refSpans(chars)) for (let k = i; k <= j; k++) drop[k] = true;
   return drop;
+}
+
+/**
+ * 全文書きで、本文の条文の引用を書けたか（点数やミスノートには入れない、確認用）。
+ * 返り値: [{ ref: '（法4③一）', ok: true }]
+ */
+export function checkRefs(expected, actual) {
+  const pick = (t) => {
+    const c = [...stripMarks(String(t ?? ''))];
+    return refSpans(c).map(([i, j]) => ({ ref: c.slice(i, j + 1).join(''), key: refKey(c.slice(i + 1, j).join('')) }));
+  };
+  const wrote = pick(actual).map((r) => r.key);
+  return pick(expected).map((r) => {
+    const at = wrote.indexOf(r.key);
+    if (at >= 0) wrote.splice(at, 1);
+    return { ref: r.ref, ok: at >= 0 };
+  });
 }
 
 /** 1文字を比較用にする（空白と句読点・中黒は消し、全角半角と小さい仮名をそろえる） */
@@ -129,7 +163,7 @@ function normChar(c) {
 
 /**
  * 本文（【 】を外したもの）の1文字ごとに、比較用の文字（0文字以上）を返す。
- * 句読点・空白・条文の項と号は 0 文字になる。
+ * 句読点・空白・条文の引用は 0 文字になる。
  */
 export function normPieces(text) {
   const chars = [...stripMarks(text)];
@@ -164,7 +198,7 @@ function markerDropMask(chars, drop) {
   }
 }
 
-/** 比較用に正規化する（空白・改行・句読点を除き、全角半角と小さい仮名をそろえ、条文の引用は「何条か」までにする） */
+/** 比較用に正規化する（空白・改行・句読点・条文の引用を除き、全角半角と小さい仮名をそろえる） */
 export function normalizeForCompare(text) {
   return normPieces(text).join('');
 }

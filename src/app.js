@@ -2,6 +2,7 @@ import {
   blanksFor,
   stripMarks,
   diffChars,
+  checkRefs,
   normalizeForCompare,
   diffForDisplay,
   addAnswer,
@@ -948,6 +949,7 @@ function renderWrite(id) {
         : '';
     document.getElementById('result').innerHTML = `
       <div class="score"><b>${score}</b><span>% 一致</span></div>
+      ${refCheckHtml(it.text, answer.value)}
       <p class="legend"><span class="d-missing">抜け・誤り</span><span class="d-extra">余分</span></p>
       <div class="theory diff">${diffForDisplay(it.text, answer.value)
         .map((o) => (o.type === 'plain' ? esc(o.text) : `<span class="d-${o.type}">${esc(o.text)}</span>`))
@@ -1821,6 +1823,16 @@ function renderMistakes() {
 
 // ---------- 答案の履歴 ----------
 
+/** 条文の引用の確認（点数・ミスノートには入れない）。本文に引用がなければ何も出さない */
+function refCheckHtml(text, written) {
+  const refs = checkRefs(text, written);
+  if (!refs.length) return '';
+  const ok = refs.filter((r) => r.ok).length;
+  return `<div class="refcheck"><span class="rc-h">条文の引用 ${ok}/${refs.length}<small>（点数・ミスノートには入れません）</small></span>${refs
+    .map((r) => `<span class="rc ${r.ok ? 'ok' : 'ng'}">${r.ok ? '○' : '×'} ${esc(r.ref)}</span>`)
+    .join('')}</div>`;
+}
+
 /** 理論ごとの答案の履歴（新しい順）。押すと、その答案の答え合わせを開く */
 function answerHistoryHtml(it) {
   // 一致率は、今の判定のルールで計算し直して表示する（番号の書き方などのルールを直したときに、過去の答案もそろうように）
@@ -1843,6 +1855,7 @@ function answerHistoryHtml(it) {
         .map(
           (a) => `<details class="answer-past">
           <summary><span class="when">${fmt(a)}</span><span class="pct">${a.score}%</span><span class="len">${[...a.text.replace(/\s/g, '')].length}字</span></summary>
+          ${refCheckHtml(it.text, a.text)}
           <p class="legend"><span class="d-missing">抜け・誤り</span><span class="d-extra">余分</span></p>
           <div class="theory diff small">${diffForDisplay(it.text, a.text)
             .map((o) => (o.type === 'plain' ? esc(o.text) : `<span class="d-${o.type}">${esc(o.text)}</span>`))

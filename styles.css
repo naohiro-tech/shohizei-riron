@@ -602,3 +602,11 @@ html[data-skin="wa"] .m-bubble { border-radius: 2px; }
 .pt-rows dd { margin: 0; overflow-wrap: anywhere; }
 @media (max-width: 360px) { .pt-rows { grid-template-columns: 1fr; } .pt-rows dd { margin-bottom: 4px; } }
 .btn-small { padding: 6px 10px; font-size: 13px; min-height: 0; }
+
+/* 条文の引用の確認（点数には入れない） */
+.refcheck { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 10px; font-size: 13px; }
+.refcheck .rc-h { font-weight: 700; margin-right: 4px; }
+.refcheck .rc-h small { font-weight: 400; color: var(--muted, #666); margin-left: 4px; }
+.refcheck .rc { border-radius: 999px; padding: 2px 10px; border: 1px solid var(--line, #ddd); white-space: nowrap; }
+.refcheck .rc.ok { color: var(--ok, #2f6b4f); }
+.refcheck .rc.ng { color: var(--shu, #c8372d); border-color: currentColor; }
