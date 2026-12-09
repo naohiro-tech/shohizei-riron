@@ -781,7 +781,7 @@ function renderBlank(id) {
   const body = segs
     .map((s) =>
       s.blank
-        ? `<button class="hole" data-i="${n++}" aria-label="穴 ${n}。1回押すと答え、もう1回で「間違えた」">${esc(s.text)}</button>`
+        ? `<button class="hole" data-i="${n++}" aria-label="穴 ${n}。1回押すと答え、もう1回で「間違えた」、さらにもう1回で取り消し">${esc(s.text)}</button>`
         : esc(s.text),
     )
     .join('');
@@ -792,7 +792,7 @@ function renderBlank(id) {
       <a class="link" href="#write-${encodeURIComponent(it.id)}">全文書きに切り替え</a>
     </div>
     <p class="crumb"><a class="link" href="#prob-${encodeURIComponent(problemOf(it.no))}">問題 ${esc(problemOf(it.no))} のページ（関連・覚え方）›</a> ${freqBadge(problemOf(it.no))}</p>
-    <p class="hint">頭の中で答えてから穴を押すと、答えが見えます。押すたびに「<b>答えを見る → 間違えた（赤） → 隠す</b>」をくり返します。一度でも赤にした穴は、隠しても下線が赤く残り、評価を押したときにミスノートに入ります（ミス直しで解き直せます）。</p>
+    <p class="hint">頭の中で答えてから穴を押すと、答えが見えます。押すたびに「<b>答えを見る → 間違えた（赤） → 取り消し → 隠す</b>」をくり返します。赤で止めた穴が「間違えた」になり、評価を押したときにミスノートに入ります（ミス直しで解き直せます）。押し間違えたら、赤からもう1回押せば取り消せます。「全部隠す」で隠しても赤の印は残ります。</p>
     <div class="theory">${body}</div>
     <div class="study-tools">
       <button class="btn" id="reveal">すべて表示</button>
@@ -817,13 +817,14 @@ function renderBlank(id) {
   };
   view.querySelectorAll('.hole').forEach((h) =>
     h.addEventListener('click', () => {
-      // 押すたびに「答えを見る → 間違えた（赤） → 隠す」をくり返す。間違えた印は、隠しても残る
-      const step = (Number(h.dataset.step || 0) + 1) % 3;
+      // 押すたびに「答えを見る → 間違えた（赤） → 取り消し（答えのまま） → 隠す」をくり返す
+      // 赤のところで止めた穴だけ「間違えた」。赤からもう1回押すと取り消せる（押し間違え用）
+      const step = (Number(h.dataset.step || 0) + 1) % 4;
       h.dataset.step = String(step);
-      // 見た目は毎回変わる（答え → 赤 → 隠す）。一度でも赤にした穴は「間違えた」として数える
       h.classList.toggle('shown', step !== 0);
       h.classList.toggle('red', step === 2);
       if (step === 2) h.classList.add('wrong');
+      if (step === 3) h.classList.remove('wrong');
       h.setAttribute('aria-pressed', h.classList.contains('wrong') ? 'true' : 'false');
       update();
     }),
