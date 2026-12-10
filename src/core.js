@@ -204,6 +204,38 @@ export function normalizeForCompare(text) {
 }
 
 /**
+ * 意味が同じ書き方のゆれ（採点に影響しないもの）をそろえる。normalizeForCompare のあとに使う。
+ * 「場合には／場合は」「に対して／に対し」、送り仮名（売上げ／売上）、かな書き（又は／または）など。
+ * 「又は／若しくは」「及び／並びに」「以上／超」「者／もの」「等」の違いや、数字・時制は意味が変わるのでそろえない。
+ */
+const EQUIV = [
+  [/場合には/g, '場合は'], [/ときには/g, 'ときは'], [/においては/g, 'において'], [/に対して/g, 'に対し'], [/については/g, 'について'],
+  [/および/g, '及び'], [/または/g, '又は'], [/もしくは/g, '若しくは'], [/ならびに/g, '並びに'], [/但し/g, 'ただし'],
+  [/売上げ/g, '売上'], [/仕入れ/g, '仕入'], [/貸付け/g, '貸付'], [/貸し付け?/g, '貸付'], [/引渡し/g, '引渡'], [/引き渡し?/g, '引渡'],
+  [/取り引き/g, '取引'], [/届け出/g, '届出'], [/申し込み?/g, '申込'], [/申込み/g, '申込'], [/引き取/g, '引取'], [/取り扱/g, '取扱'],
+  [/差し出/g, '差出'], [/差し引/g, '差引'], [/行な/g, '行'], [/繰り越/g, '繰越'], [/切り捨/g, '切捨'], [/払い戻/g, '払戻'],
+  [/申し出/g, '申出'], [/書き換/g, '書換'], [/割り当/g, '割当'], [/受け取/g, '受取'], [/借り入/g, '借入'], [/取り消/g, '取消'],
+  [/組み合わせ/g, '組合せ'], [/組合わせ/g, '組合せ'], [/譲り受/g, '譲受'], [/取り決/g, '取決'], [/立て替/g, '立替'], [/積み立/g, '積立'],
+  [/見積もり?/g, '見積'], [/見積り/g, '見積'], [/売り上/g, '売上'], [/払い込/g, '払込'], [/振り込/g, '振込'], [/繰り延/g, '繰延'],
+];
+export function canonText(text) {
+  let t = String(text ?? '');
+  for (const [re, to] of EQUIV) t = t.replace(re, to);
+  return t;
+}
+
+/** ミスが「意味が同じ書き方のゆれ」だけか（前後の文ごと比べる）。比較用に正規化した before/answer/wrote/after を使う */
+export function isEquivalentMistake(m) {
+  const before = String(m.before ?? '');
+  const after = String(m.after ?? '');
+  const answer = String(m.answer ?? '');
+  const wrote = String(m.wrote ?? '');
+  if (!answer && !wrote) return false;
+  // 何も書けなかった語句はゆれではない（「場合には」の「に」だけ抜けた、のようなものは除く）
+  return canonText(before + answer + after) === canonText(before + wrote + after);
+}
+
+/**
  * ミス直しで見せる前後の文。本文の中から答えの位置を探し、その文（。か改行まで）をまるごと返す。
  * 見つからないときは記録した前後15文字を返す。返り値: { pre, post, full, start, end }
  *   full=本文の中で見つかった、start/end=【 】を外した本文での答えの位置、answer=本文のままの答え
@@ -421,10 +453,24 @@ export function diffChars(expected, actual) {
   while (i < n) push('missing', a[i++]);
   while (j < m) push('extra', b[j++]);
 
+  // 点数は、意味が同じ書き方のゆれ（場合には／場合は など）をそろえてから数える
+  const ca = [...canonText(a.join(''))];
+  const cb = [...canonText(b.join(''))];
+  const cs = ca.length === n && cb.length === m ? same : lcsLength(ca, cb);
   // 余分な文字も減点する
-  const extra = m - same;
-  const score = Math.max(0, Math.round(((same - extra * 0.5) / n) * 100));
+  const extra = cb.length - cs;
+  const score = Math.max(0, Math.round(((cs - extra * 0.5) / ca.length) * 100));
   return { ops, score: Math.min(100, score) };
+}
+
+function lcsLength(a, b) {
+  let prev = new Uint32Array(b.length + 1);
+  let cur = new Uint32Array(b.length + 1);
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) cur[j] = a[i - 1] === b[j - 1] ? prev[j - 1] + 1 : Math.max(prev[j], cur[j - 1]);
+    [prev, cur] = [cur, prev];
+  }
+  return prev[b.length];
 }
 
 /** 一致率から評価の目安を出す（0:× 1:△ 2:○ 3:◎） */
@@ -1272,7 +1318,7 @@ export function extractMistakes(text, actual) {
     const after = chars.slice(e, e + 15).join('');
     const m = { answer, wrote: wrote === answer ? '' : wrote, before, after };
     return { ...m, types: classifyMistake(m) };
-  });
+  }).filter((m) => !isEquivalentMistake(m));
 }
 
 /**
@@ -1304,7 +1350,7 @@ export function blankMistakes(segs, wrong) {
 export function addMistakes(notes, item, found, today) {
   const out = notes.map((n) => ({ ...n }));
   for (const f of found) {
-    if (isTrivialMistake(f)) continue; // 記号だけのミスは記録しない
+    if (isTrivialMistake(f) || isEquivalentMistake(f)) continue; // 記号だけ・書き方のゆれだけのミスは記録しない
     const card = Boolean(f.answer) && [...f.answer].length <= 40;
     const hit = out.find((n) => n.itemId === item.id && n.answer === f.answer && f.answer);
     if (hit) {
@@ -1332,17 +1378,40 @@ export function addMistakes(notes, item, found, today) {
   return out;
 }
 
-/** 今日のミス直し（出題日が来ていて、まだ卒業していないカード） */
-export function dueMistakes(notes, today) {
-  return notes.filter((n) => n.card && !n.done && n.next && n.next <= today);
+/** 1日に出すミス直しの上限（残りは次の日以降に回す） */
+export const FIX_PER_DAY = 20;
+
+/**
+ * 今日のミス直し（出題日が来ていて、まだ卒業していないカード）。
+ * 1日 max 問まで（今日すでに解いた分も数える）。何度もまちがえている語句から先に出す。
+ */
+export function dueMistakes(notes, today, max = FIX_PER_DAY) {
+  const due = notes.filter((n) => n.card && !n.done && n.next && n.next <= today);
+  const doneToday = notes.filter((n) => n.fixed === today).length;
+  const room = Math.max(0, max - doneToday);
+  return due
+    .sort((a, b) => (b.count ?? 1) - (a.count ?? 1) || (a.next < b.next ? -1 : a.next > b.next ? 1 : 0))
+    .slice(0, room);
+}
+
+/** 上限をこえて、次の日以降に回したミス直しの数 */
+export function deferredMistakes(notes, today, max = FIX_PER_DAY) {
+  const all = notes.filter((n) => n.card && !n.done && n.next && n.next <= today).length;
+  return Math.max(0, all - dueMistakes(notes, today, max).length);
 }
 
 /** ミス直しの答え合わせ（空白・全角半角・小さい仮名の違いは無視） */
-export function judgeMistake(input, answer) {
+export function judgeMistake(input, answer, before = '', after = '') {
   // 段落をまたぐ答えは「もの／外国の機関」のように／で区切って入力してよい
   const cut = (x) => normalizeForCompare(String(x).replace(/[/／]/g, ''));
   const a = cut(input);
-  return a.length > 0 && a === cut(answer);
+  if (!a.length) return false;
+  const b = cut(answer);
+  if (a === b) return true;
+  // 意味が同じ書き方のゆれ（場合には／場合は、売上げ／売上 など）は正解にする
+  const pre = normalizeForCompare(before);
+  const post = normalizeForCompare(after);
+  return canonText(pre + a + post) === canonText(pre + b + post);
 }
 
 /**
@@ -1351,7 +1420,7 @@ export function judgeMistake(input, answer) {
  *   1回目でまちがえた → 段階を0に戻し、次の日にもう一度
  */
 export function applyMistakeResult(note, firstTryCorrect, today) {
-  const n = { ...note, last: today };
+  const n = { ...note, last: today, fixed: today };
   if (firstTryCorrect) {
     n.stage += 1;
     if (n.stage >= 3) {

@@ -39,6 +39,9 @@ import {
   addMistakes,
   blankMistakes,
   dueMistakes,
+  deferredMistakes,
+  FIX_PER_DAY,
+  isEquivalentMistake,
   judgeMistake,
   mistakeContext,
   isTrivialMistake,
@@ -71,7 +74,7 @@ if (!Array.isArray(data.mistakes)) data.mistakes = [];
 // ミスノートを今の判定のルールで点検し直す（古いルールで記録した、おかしなミスを直す・外す）
 {
   const before = JSON.stringify(data.mistakes);
-  data.mistakes = revalidateMistakes(data.mistakes.filter((n) => !isTrivialMistake(n)), data.items);
+  data.mistakes = revalidateMistakes(data.mistakes.filter((n) => !isTrivialMistake(n) && !isEquivalentMistake(n)), data.items);
   if (JSON.stringify(data.mistakes) !== before) save(data);
 }
 if (!Array.isArray(data.answers)) data.answers = [];
@@ -1682,14 +1685,19 @@ function fullWithHole(text, ctx) {
   return `${esc(body.slice(0, ctx.start).join(''))}${holes}${esc(body.slice(ctx.end).join(''))}`;
 }
 
+// 「もう少しやる」を押した回数（ページを開き直すと0に戻る）
+let fixExtra = 0;
 function renderFix() {
   const today = localToday();
-  const due = dueMistakes(data.mistakes, today);
+  const due = dueMistakes(data.mistakes, today, FIX_PER_DAY + fixExtra);
   if (!due.length) {
+    const rest = deferredMistakes(data.mistakes, today, FIX_PER_DAY + fixExtra);
     view.innerHTML = `<p class="crumb"><a class="link" href="#today">今日</a> › ミス直し</p>
       <p class="empty">今日のミス直しはありません。</p>
+      ${rest ? `<p class="hint">今日の分（${FIX_PER_DAY}問）は終わりました。残りの${rest}問は明日以降に少しずつ出ます。</p><p><button class="btn" id="fmore">余裕があるので、もう${Math.min(10, rest)}問やる</button></p>` : ''}
       ${mascotSay('happy', 'ミス直しは全部すんでいます。全文書きでミスがあると、次の日にここに出てきます。')}
       <p><a class="btn" href="#mistakes">クセ分析を見る</a></p>`;
+    document.getElementById('fmore')?.addEventListener('click', () => { fixExtra += 10; renderFix(); });
     return;
   }
   // 違う理論のミスを混ぜて出す（交互練習）
@@ -1730,7 +1738,9 @@ ${ctx.full
     const answer = (given) => {
       // 本文の中で見つかったときは、本文のままの答え（行の頭の番号などを除いて比べる）で判定する
       const correct = ctx.full ? ctx.answer : n.answer;
-      const ok = given !== null && judgeMistake(given, correct);
+      const ok = given !== null && judgeMistake(given, correct, n.before, n.after);
+      const strip = (x) => normalizeForCompare(String(x).replace(/[/／]/g, ''));
+      const loose = ok && strip(given) !== strip(correct);
       if (!(id in firstTry)) {
         firstTry[id] = ok;
         // 1回目の結果はその場で保存する（途中でやめても、解いた分は次に出す日が決まる）
@@ -1749,6 +1759,7 @@ ${ctx.full
       document.querySelectorAll('#fform button').forEach((b) => (b.disabled = true));
       document.getElementById('feedback').innerHTML = `
         <p class="verdict ${ok ? 'ok' : 'ng'}">${ok ? '正解' : `不正解　正解は「${esc(correct.trim().replace(/\s*\n\s*/g, ' ／ '))}」`}</p>
+        ${loose ? `<p class="hint">書き方のゆれ（送り仮名・「場合には／場合は」など）は正解にしています。本文は「${esc(correct.trim())}」です。</p>` : ''}
         ${n.wrote ? `<p class="hint">前回の全文書きでは「${esc(n.wrote)}」と書いていました（${n.count}回目のミス）。</p>` : n.count > 1 ? `<p class="hint">${n.count}回目のミスです。</p>` : ''}
         ${mascotSay(ok ? 'happy' : 'sad', ok ? `正解！ ${t.label}のミスは、こう覚えるといいよ：${t.tip}` : `おしい！ ${t.tip}`)}
         <p><a class="link" href="#blank-${encodeURIComponent(n.itemId)}">この理論を穴埋めで確認 ›</a></p>

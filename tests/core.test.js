@@ -732,3 +732,35 @@ test('ミス直し: 段落をまたぐ答えは、／で区切っても区切ら
   assert.equal(judgeMistake('もの 外国の機関', 'もの\n外国の機関'), true);
   assert.equal(judgeMistake('もの', 'もの\n外国の機関'), false);
 });
+
+import { canonText, isEquivalentMistake, deferredMistakes, FIX_PER_DAY } from '../src/core.js';
+
+test('意味が同じ書き方のゆれは正解・ミスにしない', () => {
+  // ミス直し：前後の文ごと比べる
+  assert.ok(judgeMistake('は', 'には', '課税事業者となる場合', 'その'));
+  assert.ok(judgeMistake('売上に係る対価の返還等', '売上げに係る対価の返還等'));
+  assert.ok(judgeMistake('対し', '対して', '他の事業者に', '適格返還請求書'));
+  // 意味が変わるものは不正解のまま
+  assert.ok(!judgeMistake('若しくは', '又は'));
+  assert.ok(!judgeMistake('以上', '超'));
+  assert.ok(!judgeMistake('行う', '行った', '国内において', '課税資産の'));
+  // 全文書き：ゆれだけのミスはミスノートに入れない
+  const ms = extractMistakes('【売上げ】に係る対価の返還等をした場合には、その金額を控除する。', '売上に係る対価の返還等をした場合は、その金額を控除する。');
+  assert.equal(ms.length, 0);
+  const real = extractMistakes('国内において行った課税資産の譲渡等', '国内において行う課税資産の譲渡等');
+  assert.equal(real.length, 1);
+  assert.equal(canonText('場合には及び'), '場合は及び');
+  assert.ok(isEquivalentMistake({ before: '事業者は', answer: '売上げに', wrote: '売上に', after: '係る' }));
+  assert.ok(!isEquivalentMistake({ before: 'その', answer: '届出書', wrote: '', after: 'を提出' }));
+});
+
+test('ミス直しは1日20問まで。今日解いた分も数え、残りは次の日に回す', () => {
+  const notes = Array.from({ length: 30 }, (_, i) => ({ id: 'm' + i, card: true, done: false, next: '2026-12-10', count: i === 29 ? 5 : 1 }));
+  const d = dueMistakes(notes, '2026-12-10');
+  assert.equal(d.length, FIX_PER_DAY);
+  assert.equal(d[0].id, 'm29', '何度もまちがえた語句が先');
+  assert.equal(deferredMistakes(notes, '2026-12-10'), 10);
+  const after = notes.map((n, i) => (i < 5 ? { ...applyMistakeResult(n, true, '2026-12-10') } : n));
+  assert.equal(dueMistakes(after, '2026-12-10').length, 15, '今日解いた5問を数える');
+  assert.equal(dueMistakes(notes, '2026-12-10', 30).length, 30);
+});
