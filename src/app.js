@@ -1700,13 +1700,12 @@ function renderFix() {
     document.getElementById('fmore')?.addEventListener('click', () => { fixExtra += 10; renderFix(); });
     return;
   }
-  // 大問ごとにまとめて出す（大問の順番は混ぜる＝交互練習）
+  // 〔 〕（中問）ごとにまとめて、穴埋めのように本文の中で答える（〔 〕の順番は混ぜる＝交互練習）
   const rand = seededRandom(Date.now());
   const groups = new Map();
   for (const n of due) {
-    const key = problemOf(n.no);
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(n.id);
+    if (!groups.has(n.itemId)) groups.set(n.itemId, []);
+    groups.get(n.itemId).push(n.id);
   }
   const queue = [...groups.entries()].map(([key, ids]) => ({ key, ids })).sort(() => rand() - 0.5);
   const firstTry = {};
@@ -1716,76 +1715,52 @@ function renderFix() {
   const show = () => {
     if (!queue.length) return finish();
     const g = queue[0];
+    const it = findItem(g.key);
     const notes = g.ids.map((id) => data.mistakes.find((x) => x.id === id)).filter(Boolean);
-    // 〔 〕ごとに、本文の中の穴の位置を集める（重なる穴は次の回に回す）
-    const byItem = new Map();
+    // 本文の中の穴の位置（重なる穴は次の回に回す）
     const later = [];
     const holes = [];
     for (const n of notes) {
-      const it = findItem(n.itemId);
       const ctx = mistakeContext(it?.text, n);
-      const list = byItem.get(n.itemId) ?? [];
-      if (ctx.full && list.some((h) => h.ctx.full && h.ctx.start < ctx.end && ctx.start < h.ctx.end)) { later.push(n.id); continue; }
-      const h = { n, it, ctx };
-      list.push(h);
-      byItem.set(n.itemId, list);
-      holes.push(h);
+      if (ctx.full && holes.some((h) => h.ctx.full && h.ctx.start < ctx.end && ctx.start < h.ctx.end)) { later.push(n.id); continue; }
+      holes.push({ n, ctx });
     }
-    // 本文の順に番号を振る
-    const items = [...byItem.entries()].map(([itemId, list]) => ({ it: list[0].it, list: list.sort((a, b) => (a.ctx.start ?? 1e9) - (b.ctx.start ?? 1e9)) }))
-      .sort((a, b) => compareNo(a.it ?? { no: '' }, b.it ?? { no: '' }));
-    let k = 0;
-    items.forEach((x) => x.list.forEach((h) => (h.k = ++k)));
-    const body = (x) => {
-      const full = x.list.filter((h) => h.ctx.full);
-      const loose = x.list.filter((h) => !h.ctx.full);
-      let html = '';
-      if (full.length && x.it) {
-        // 穴のある文だけを出す（同じ文・となりあう文にある穴は1つにまとめる）
-        const chars = [...stripMarks(x.it.text)];
-        const segs = [];
-        for (const h of full) {
-          const a = h.ctx.start - [...(h.ctx.pre ?? '')].length;
-          let b = h.ctx.end + [...(h.ctx.post ?? '')].length;
-          // 「(5) 次の［？］」のように文が短いときは、次の行まで見せる
-          if (b - a < 20) { let e = b; while (e < chars.length && chars[e] === '\n') e++; while (e < chars.length && chars[e] !== '\n' && e - b < 80) e++; b = e; }
-          const last = segs[segs.length - 1];
-          if (last && a <= last.b + 1) { last.b = Math.max(last.b, b); last.hs.push(h); } else segs.push({ a, b, hs: [h] });
-        }
-        html = segs.map((sg) => {
-          let out = sg.a > 0 ? '…' : '';
-          let pos = sg.a;
-          for (const h of sg.hs) {
-            out += esc(chars.slice(pos, h.ctx.start).join(''));
-            const parts = chars.slice(h.ctx.start, h.ctx.end).join('').split('\n');
-            out += parts.map((_, i) => `<span class="fix-hole" id="fh-${h.k}">［${h.k}${parts.length > 1 ? '-' + (i + 1) : ''}］</span>`).join('\n');
-            pos = h.ctx.end;
-          }
-          out += esc(chars.slice(pos, sg.b).join('')) + (sg.b < chars.length ? '…' : '');
-          return `<p class="fix-sent">${out.trim()}</p>`;
-        }).join('');
-      }
-      const extra = loose.map((h) => `<div class="hint">…${esc(h.ctx.pre)}<span class="fix-hole">［${h.k}］</span>${esc(h.ctx.post)}…</div>`).join('');
-      return `<div class="fix-item"><b class="fix-ititle">${esc(x.it?.no ?? '')} ${esc(x.it?.title ?? '')}</b>${html}${extra}</div>`;
+    holes.sort((a, b) => (a.ctx.full ? a.ctx.start : 1e9) - (b.ctx.full ? b.ctx.start : 1e9));
+    holes.forEach((h, i) => (h.k = i + 1));
+    const input = (h) => {
+      const ans = h.ctx.full ? h.ctx.answer : h.n.answer;
+      const len = Math.min(16, Math.max(3, [...ans.replace(/\s+/g, '')].length + 1));
+      return `<span class="fix-slot" id="fs-${h.k}"><input id="fa-${h.k}" class="fix-in" type="text" style="width:${len + 1}em" aria-label="穴 ${h.k}"${ans.includes('\n') ? ' placeholder="／で区切る"' : ''}></span>`;
     };
+    const full = holes.filter((h) => h.ctx.full);
+    const loose = holes.filter((h) => !h.ctx.full);
+    let html = '';
+    if (it) {
+      const chars = [...stripMarks(it.text)];
+      let pos = 0;
+      for (const h of full) {
+        html += esc(chars.slice(pos, h.ctx.start).join(''));
+        html += input(h);
+        pos = h.ctx.end;
+      }
+      html += esc(chars.slice(pos).join(''));
+    }
+    const extra = loose.map((h) => `<p class="hint">…${esc(h.ctx.pre)}${input(h)}${esc(h.ctx.post)}…</p>`).join('');
     const doneN = Object.keys(firstTry).length;
     view.innerHTML = `
       <p class="crumb"><a class="link" href="#today">今日</a> › ミス直し</p>
-      <div class="quiz-progress fix-progress"><span>${doneN} / ${total} 語句 完了　（大問ごと・まちがえた語句は最後にもう一度）</span><a class="btn btn-small" href="#today" title="解いた分は保存されています。残りは次に開いたときに出ます">ここでやめる</a></div>
-      <p class="hint fix-saved">答え合わせのたびに自動で保存しています。途中でやめても、解いた分はそのまま残ります。</p>
-      <div class="fix-group"><h3 class="fix-title">${esc(g.key)} ${esc(problemName(g.key))}　<small>${holes.length}か所</small></h3>${items.map(body).join('')}</div>
-      <form id="fform" class="write-answer fix-form" autocomplete="off">
-        ${holes.sort((a, b) => a.k - b.k).map((h) => `<label class="fix-row" for="fa-${h.k}"><span class="fix-num">［${h.k}］</span><input id="fa-${h.k}" type="text" placeholder="${h.ctx.full && h.ctx.answer.includes('\n') ? '段落ごとに／で区切って入力' : 'わからなければ空のままでOK'}"></label>`).join('')}
+      <div class="quiz-progress fix-progress"><span>${doneN} / ${total} 語句 完了　（〔 〕ごと・まちがえた語句は最後にもう一度）</span><a class="btn btn-small" href="#today" title="解いた分は保存されています。残りは次に開いたときに出ます">ここでやめる</a></div>
+      <form id="fform" class="fix-group" autocomplete="off">
+        <h3 class="fix-title">${esc(it?.no ?? '')} ${esc(it?.title ?? '')}　<small>${holes.length}か所</small></h3>
+        <div class="fix-text">${html}</div>${extra}
+        <p class="hint">空いているところに言葉を入れて、最後にまとめて答え合わせ。わからないところは空のままでOKです。</p>
         <div class="form-actions"><button class="btn btn-primary" type="submit">まとめて答え合わせ</button></div>
       </form>
       <div id="feedback"></div>`;
-    document.getElementById(`fa-1`)?.focus({ preventScroll: true });
-    // 入力欄にフォーカスしたら、本文の中のその穴が見えるようにする
-    holes.forEach((h) => document.getElementById(`fa-${h.k}`)?.addEventListener('focus', () => {
-      const el = document.getElementById(`fh-${h.k}`);
-      document.querySelectorAll('.fix-hole.cur').forEach((x) => x.classList.remove('cur'));
-      el?.classList.add('cur');
-    }));
+    // 最初の穴が見えるように
+    const first = document.getElementById('fa-1');
+    first?.focus({ preventScroll: true });
+    first?.scrollIntoView({ block: 'center' });
     document.getElementById('fform').addEventListener('submit', (e) => {
       e.preventDefault();
       const wrong = [];
@@ -1804,24 +1779,25 @@ function renderFix() {
           });
         }
         if (!ok) wrong.push(id);
-        const el = document.getElementById(`fh-${h.k}`);
-        if (el) { el.textContent = correct.trim().replace(/\s*\n\s*/g, ' ／ '); el.classList.add(ok ? 'fix-ok' : 'fix-ng'); }
-        return { h, ok, given, correct, loose: ok && strip(given) !== strip(correct) };
+        const loose = ok && strip(given) !== strip(correct);
+        const slot = document.getElementById(`fs-${h.k}`);
+        slot.outerHTML = `<span class="fix-ans ${ok ? 'ok' : 'ng'}">${esc(correct)}</span>${!ok && given.trim() ? `<s class="fix-wrote">${esc(given)}</s>` : ''}`;
+        return { ok, loose };
       });
       persist();
       queue.shift();
       if (wrong.length || later.length) queue.push({ key: g.key, ids: [...wrong, ...later] });
-      document.querySelectorAll('#fform input, #fform button').forEach((x) => (x.disabled = true));
+      document.querySelector('#fform .form-actions').remove();
       const okN = res.filter((r) => r.ok).length;
       const t = typeOf(notes[0]?.types?.[0]);
       document.getElementById('feedback').innerHTML = `
         <p class="verdict ${okN === res.length ? 'ok' : 'ng'}">${okN} / ${res.length} か所 正解</p>
-        <ul class="fix-results">${res.map((r) => `<li class="${r.ok ? 'ok' : 'ng'}">［${r.h.k}］${r.ok ? '○' : '×'} ${esc(r.correct.trim().replace(/\s*\n\s*/g, ' ／ '))}${!r.ok && r.given.trim() ? `<span class="hint">　あなたの答え：${esc(r.given)}</span>` : ''}${r.loose ? '<span class="hint">　（書き方のゆれはOK）</span>' : ''}${r.h.n.count > 1 ? `<span class="hint">　${r.h.n.count}回目</span>` : ''}</li>`).join('')}</ul>
-        ${mascotSay(okN === res.length ? 'happy' : 'sad', okN === res.length ? 'この大問は全部正解！' : `まちがえた語句は、最後にもう一度出るよ。${t?.tip ?? ''}`)}
-        <p><a class="link" href="#prob-${encodeURIComponent(g.key)}">この大問のページで確認 ›</a></p>
-        <button class="btn btn-primary" id="fnext">${queue.length ? '次の大問へ' : '結果を見る'}</button>`;
-      document.getElementById('fnext').addEventListener('click', () => { show(); window.scrollTo(0, 0); });
-      document.getElementById('fnext').focus();
+        ${res.some((r) => r.loose) ? '<p class="hint">書き方のゆれ（送り仮名・「場合には／場合は」など）は正解にしています。</p>' : ''}
+        ${mascotSay(okN === res.length ? 'happy' : 'sad', okN === res.length ? 'この〔 〕は全部正解！' : `赤いところは、最後にもう一度出るよ。${t?.tip ?? ''}`)}
+        <p><a class="link" href="#blank-${encodeURIComponent(g.key)}">この〔 〕を穴埋めで確認 ›</a></p>
+        <button class="btn btn-primary" id="fnext">${queue.length ? '次へ' : '結果を見る'}</button>`;
+      document.getElementById('fnext').addEventListener('click', () => { show(); });
+      document.getElementById('fnext').focus({ preventScroll: true });
     });
   };
   const finish = () => {
