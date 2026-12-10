@@ -612,3 +612,23 @@ html[data-skin="wa"] .m-bubble { border-radius: 2px; }
 .refcheck .rc.ng { color: var(--shu, #c8372d); border-color: currentColor; }
 .fix-progress { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 .fix-saved { margin: 0 0 8px; font-size: 12px; }
+
+/* ミス直し：大問ごと */
+.fix-group .fix-title { margin: 0 0 8px; font-size: 1rem; }
+.fix-group .fix-title small { font-weight: normal; color: var(--muted, #888); }
+.fix-item { margin: 0 0 12px; }
+.fix-item .fix-body { margin-top: 4px; }
+.fix-hole.cur { outline: 2px solid currentColor; border-radius: 4px; }
+.fix-hole.fix-ok { color: var(--ok, #2e7d4f); font-weight: 700; }
+.fix-hole.fix-ng { color: var(--ng, #c62828); font-weight: 700; text-decoration: underline wavy; }
+.fix-form .fix-row { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
+.fix-form .fix-num { flex: 0 0 auto; font-weight: 700; min-width: 2.8em; }
+.fix-form .fix-row input { flex: 1 1 auto; min-width: 0; }
+.fix-results { list-style: none; padding: 0; margin: 8px 0; }
+.fix-results li { padding: 4px 0; border-bottom: 1px dashed rgba(0,0,0,.1); }
+.fix-results li.ok { color: var(--ok, #2e7d4f); }
+.fix-results li.ng { color: var(--ng, #c62828); }
+.fix-results .hint { color: var(--muted, #777); }
+.fix-group { font: 16px/1.9 var(--serif); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; margin: 8px 0 12px; overflow-wrap: anywhere; }
+.fix-group .fix-ititle { display: block; font-size: .9rem; margin: 6px 0 4px; }
+.fix-group .fix-sent { margin: 0 0 8px; line-height: 1.9; white-space: pre-wrap; }
