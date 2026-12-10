@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   parseBlanks,
+  blankMistakes,
   stripMarks,
   autoBlanks,
   blanksFor,
@@ -21,6 +22,8 @@ import {
   themesIn,
   applyFilter,
   groupByProblem,
+  judgeRecall,
+  splitItemTitle,
 } from '../src/core.js';
 
 test('番号からテーマと問題を取り出す', () => {
@@ -138,7 +141,8 @@ test('印があれば印を優先する', () => {
 test('全文書き: 完全一致は100点', () => {
   const r = diffChars('事業者は消費税を納める。', '事業者は消費税を納める。');
   assert.equal(r.score, 100);
-  assert.deepEqual(r.ops, [{ type: 'same', text: '事業者は消費税を納める。' }]);
+  // 句読点は比べないので、比較用の文字列には入らない
+  assert.deepEqual(r.ops, [{ type: 'same', text: '事業者は消費税を納める' }]);
 });
 
 test('全文書き: 空白・改行・全角半角の違いは無視する', () => {
@@ -525,7 +529,7 @@ import { diffForDisplay } from '../src/core.js';
 
 test('答え合わせの表示は本文の改行と記号のまま', () => {
   const expected = '次の【場所】により行う。\n(1) 原則（法4③一）\n① 【船舶】の所在地';
-  const actual = '次の場所により行う。(1)原則(法43一)1船舶の住所地';
+  const actual = '次の場所により行う。(1)原則(法4)1船舶の住所地';
   const segs = diffForDisplay(expected, actual);
   const body = segs.filter((s) => s.type !== 'extra').map((s) => s.text).join('');
   assert.equal(body, '次の場所により行う。\n(1) 原則（法4③一）\n① 船舶の所在地');
@@ -546,4 +550,217 @@ test('答案の履歴：理論ごとに新しい5件まで', () => {
   const t = trimAnswers(list, 2);
   assert.deepEqual(t.filter((a) => a.itemId === 'a').map((a) => a.date), ['d6', 'd7']);
   assert.equal(t.filter((a) => a.itemId === 'b').length, 1);
+});
+
+import { normalizeForCompare, mistakeContext, isTrivialMistake } from '../src/core.js';
+
+test('比較: 句読点の違いは無視する', () => {
+  const r = diffChars('事業者は、国内において行つた。', '事業者は国内において行つた');
+  assert.equal(r.score, 100);
+});
+
+test('比較: 条文の引用は点数に入れない（何条かが違っても、書かなくても100%）', () => {
+  assert.equal(normalizeForCompare('とする（法4③一）。'), 'とする');
+  assert.equal(normalizeForCompare('（法60④、令75③）'), '');
+  assert.equal(normalizeForCompare('（令49①、規15の4、平成28年法附則53の2）'), '');
+  assert.equal(diffChars('…とする（法4③一）。', '…とする（法5）').score, 100);
+  assert.equal(diffChars('…とする（法4③一）。', '…とする').score, 100);
+  // 引用でないかっこ書きはそのまま比べる
+  assert.equal(normalizeForCompare('（一の事業）'), '(一の事業)');
+  assert.equal(normalizeForCompare('（令和5年10月1日）'), '(令和5年10月1日)');
+});
+
+import { checkRefs } from '../src/core.js';
+
+test('条文の引用: 書けたかを「法・令・規と何条か」までで確かめる', () => {
+  const r = checkRefs('原則（法4③一）。一定の場所（令6①）。', '原則(法4)。一定の場所（令7）');
+  assert.deepEqual(r, [{ ref: '（法4③一）', ok: true }, { ref: '（令6①）', ok: false }]);
+  assert.deepEqual(checkRefs('A（法35の2③）', 'A（法35の2）'), [{ ref: '（法35の2③）', ok: true }]);
+  assert.deepEqual(checkRefs('本文だけ', '本文だけ'), []);
+});
+
+test('比較: 条文の引用はミスノートに入らない', () => {
+  const found = extractMistakes('国内取引とする（法4③一）。', '国内取引とする（法5）');
+  assert.deepEqual(found, []);
+});
+
+test('答え合わせの表示: 条文の項・号と句読点はそのまま（印なし）で表示する', () => {
+  const out = diffForDisplay('とする（法4③一）。', 'とする（法4）');
+  assert.equal(out.map((o) => o.text).join(''), 'とする（法4③一）。');
+  assert.ok(out.every((o) => o.type !== 'missing'));
+});
+
+test('ミス直し: 答えを含む文をまるごと返す', () => {
+  const text = '一　前文。\n二　特定仕入れ（事業として他の者から受けた特定資産の譲渡等をいう。）を行つた事業者が、その特定仕入れを行つた場合。\n三　次の文。';
+  const note = { answer: 'を行つた事業者がその特定仕入れ', before: '特定資産の譲渡等をいう)', after: 'を行つた場合', };
+  const c = mistakeContext(text, note);
+  assert.equal(c.full, true);
+  assert.equal(c.pre, '二　特定仕入れ（事業として他の者から受けた特定資産の譲渡等をいう。）');
+  assert.equal(c.post, 'を行つた場合。');
+  assert.equal([...stripMarks(text)].slice(c.start, c.end).join(''), 'を行つた事業者が、その特定仕入れ');
+});
+
+test('ミス直し: 本文が見つからないときは記録した前後を返す', () => {
+  const c = mistakeContext('まったく別の本文', { answer: '特定仕入れ', before: 'あ', after: 'い' });
+  assert.deepEqual(c, { pre: 'あ', post: 'い', full: false });
+});
+
+test('ミスノート: 句読点や項・号だけのミスは外す', () => {
+  assert.equal(isTrivialMistake({ answer: '、' }), true);
+  assert.equal(isTrivialMistake({ answer: '3一', before: '国内取引とする(法4' }), true);
+  assert.equal(isTrivialMistake({ answer: '課税資産の譲渡等', before: 'は、' }), false);
+});
+
+import { headingPath } from '../src/core.js';
+
+test('ミス直し: 箇条書きの中の行には、上の見出しを付ける', () => {
+  const text = '次の場所により行う。\n(1) 原則\n【資産】の所在場所\n(2) 一定の場所\n① 船舶\n(イ) 登録のある船舶\n【登録機関の所在地】（2以上の国で登録している場合には、いずれかの機関の所在地）\n④ 特許権など\n【登録機関の所在地】（2以上の国で登録している場合には、【譲渡・貸付者の住所地】）';
+  const c1 = mistakeContext(text, { answer: 'いずれかの機関の所在地', before: '録している場合には', after: ')' });
+  assert.deepEqual(c1.path, ['(2) 一定の場所', '① 船舶', '(イ) 登録のある船舶']);
+  const c2 = mistakeContext(text, { answer: '譲渡・貸付者の住所地', before: '録している場合には', after: ')' });
+  assert.deepEqual(c2.path, ['(2) 一定の場所', '④ 特許権など']);
+  // 箇条書きでない本文は見出しなし
+  assert.deepEqual(headingPath('事業者は、消費税を納める義務がある。', 3), []);
+});
+
+test('ミス直し: 答えが文の頭（接続詞など）なら、1つ前の文も表示する', () => {
+  const text = '(3) 電気通信利用役務の提供\n【役務の提供】を【受ける者】の【住所等】\nただし、その【住所等】が【ない】ときは、国外で行われたものとする。';
+  const c = mistakeContext(text, { answer: 'ただし', before: '', after: 'その住所等がない' });
+  assert.equal(c.pre, '役務の提供を受ける者の住所等\n');
+  assert.equal(c.post, '、その住所等がないときは、国外で行われたものとする。');
+  assert.deepEqual(c.path, ['(3) 電気通信利用役務の提供']);
+});
+
+test('比較: 「、」と「・」の違いは無視する', () => {
+  assert.equal(judgeMistake('公共施設等・漁港の所在地', '公共施設等、漁港の所在地'), true);
+  assert.equal(judgeMistake('公共施設等・漁場の所在地', '公共施設等、漁港の所在地'), false);
+});
+
+test('ミスノート: 記号だけのミス（「。(」など）は外し、新しくも記録しない', () => {
+  assert.equal(isTrivialMistake({ answer: '。(' }), true);
+  assert.equal(isTrivialMistake({ answer: '(1)' }), false);
+  const notes = addMistakes([], { id: 'a', no: '1-1' }, [{ answer: '。(', wrote: '(', before: '', after: '', types: ['word'] }], '2026-12-01');
+  assert.equal(notes.length, 0);
+});
+
+test('比較: 行の頭の箇条書きの番号（①、(1)、(イ)）は比べない', () => {
+  assert.equal(diffChars('① 船舶\n(イ) 登録のある船舶\n(1) 原則', '船舶\n登録のある船舶\n原則').score, 100);
+  // 行の途中の番号はそのまま比べる
+  assert.equal(normalizeForCompare('(1)と(2)の場合'), '(1)と(2)の場合');
+});
+
+test('ミス直し: 古い記録で答えの端に入った番号（⑬→13）は外して本文から探す', () => {
+  const text = '⑫ 【金銭債権】\n【債権者】の譲渡に係る【事務所等の所在地】\n⑬ 【ゴルフ場利用株式等】\nゴルフ場の所在地';
+  const c = mistakeContext(text, { answer: '金銭債権債権者の譲渡に係る事務所等の所在地13', before: '', after: 'ゴルフ場利用株式等' });
+  assert.equal(c.full, true);
+  assert.equal(c.answer, '金銭債権\n債権者の譲渡に係る事務所等の所在地');
+  assert.equal(judgeMistake('金銭債権 債権者の譲渡に係る事務所等の所在地', c.answer), true);
+});
+
+import { revalidateMistakes } from '../src/core.js';
+
+test('ミスノートの点検: 古いルールのミスを直す・外す', () => {
+  const items = [{ id: 'a', text: '⑫ 【金銭債権】\n【債権者】の譲渡に係る【事務所等の所在地】\n⑬ 【ゴルフ場利用株式等】\n⑭ 上記以外の資産で所在場所が明らかでないもの\n⑤ 公共施設等運営権、漁港水面施設運営権\n【公共施設等、漁港の所在地】' }];
+  const base = { itemId: 'a', no: '1-2-1', card: true, done: false, types: ['swap'] };
+  const out = revalidateMistakes([
+    { ...base, id: 1, answer: '金銭債権債権者の譲渡に係る事務所等の所在地13', wrote: '', before: '', after: 'ゴルフ場利用株式等' }, // 番号が入った → 直す
+    { ...base, id: 2, answer: '4上', wrote: '3上', before: '', after: '記以外の資産で' }, // 番号だけの違い → 外す
+    { ...base, id: 3, answer: '、漁', wrote: '・漁', before: '公共施設等', after: '港の所在地' }, // 読点と中黒 → 外す
+    { ...base, id: 4, answer: '公共施設等、漁港の所在地', wrote: '公共施設等・漁場の所在地', before: '', after: '' }, // 本当のミス → 残す
+  ], items);
+  assert.deepEqual(out.map((n) => n.id), [1, 4]);
+  assert.equal(out[0].answer, '金銭債権\n債権者の譲渡に係る事務所等の所在地');
+  assert.deepEqual(revalidateMistakes(out, items), out, '2回目は変わらない');
+});
+
+test('思い出す練習: 答え合わせは句読点・中黒を無視し、おしいも分ける', () => {
+  assert.equal(judgeRecall('資産の譲渡・貸付け', '資産の譲渡、貸付け'), 'ok');
+  assert.equal(judgeRecall('資産の譲渡・貸付け', '資産の譲渡貸付'), 'near');
+  assert.equal(judgeRecall('役務の提供', '資産'), 'ng');
+  assert.equal(judgeRecall('役務の提供', ''), 'ng');
+  assert.deepEqual(splitItemTitle('〔2〕役務の提供'), { label: '〔2〕', title: '役務の提供' });
+  assert.deepEqual(splitItemTitle('課税の対象'), { label: '', title: '課税の対象' });
+});
+
+test('付録データ: 各〔 〕の要点を残し、空のものは外す', () => {
+  const g = validateGuide({ kind: 'shohizei-guide', problems: { '1-1': { title: 'x', points: { '1-1-1': { sum: '課税の対象', rows: [['誰が', '事業者'], ['空', '']] }, '1-1-2': {} } } } });
+  assert.deepEqual(g.problems['1-1'].points, { '1-1-1': { sum: '課税の対象', rows: [['誰が', '事業者']] } });
+});
+
+test('全文書き: 行の頭の番号（①・(1)・1）は書き方が違ってもミスにしない', () => {
+  const ans = '(1) 適格請求書の意義\n① 適格請求書発行事業者の氏名又は名称及び登録番号\n② 行った年月日';
+  for (const input of [
+    '(1)適格請求書の意義\n1適格請求書発行事業者の氏名又は名称及び登録番号\n2行った年月日',
+    '（1）適格請求書の意義\n①適格請求書発行事業者の氏名又は名称及び登録番号\n2. 行った年月日',
+    '適格請求書の意義\n適格請求書発行事業者の氏名又は名称及び登録番号\n行った年月日',
+  ]) assert.equal(normalizeForCompare(input), normalizeForCompare(ans));
+  // 数字が中身のときは比べる
+  assert.notEqual(normalizeForCompare('2月以内'), normalizeForCompare('月以内'));
+  assert.notEqual(normalizeForCompare('1億円以下'), normalizeForCompare('億円以下'));
+  assert.notEqual(normalizeForCompare('(1)と(2)の場合'), normalizeForCompare('と(2)の場合'));
+});
+
+test('数字クイズ: 「・・・・」「……」の点線はあってもなくても同じ答えにする', () => {
+  assert.equal(judgeNumberAnswer('2月以内', '・・・・・・・2月以内'), 'right');
+  assert.equal(judgeNumberAnswer('・・・・・・・2月以内', '2月以内'), 'right');
+  assert.equal(judgeNumberAnswer('1千万円', '……1千万円'), 'right');
+  assert.equal(judgeNumberAnswer('6.3%', '6.3%'), 'right');
+  const f = numberFacts([{ id: 'x', no: '1', title: 't', text: '期限は【・・・・・・2月以内】とする' }]);
+  assert.equal(f[0].answer, '2月以内');
+});
+
+test('全文書き: 本文の「……」は「・・・・」「....」と書いても、書かなくてもミスにしない', () => {
+  const model = '① 【個人事業者】……その年の【前々年】をいう。';
+  for (const w of ['①個人事業者・・・・その年の前々年をいう。', '①個人事業者....その年の前々年をいう。', '①個人事業者その年の前々年をいう。']) {
+    assert.equal(diffChars(model, w).score, 100, w);
+    assert.equal(judgeMistake(w, model), true, w);
+  }
+});
+
+test('穴埋め: 間違えた印の穴を、ミスノートの形（答え・前後）にする', () => {
+  const segs = parseBlanks('【基準期間】における【課税売上高】が【1千万円以下】である者');
+  const m = blankMistakes(segs, [2]);
+  assert.equal(m.length, 1);
+  assert.equal(m[0].answer, normalizeForCompare('1千万円以下'));
+  assert.ok(m[0].before.endsWith('が'));
+  assert.ok(m[0].after.startsWith('である'));
+  assert.equal(blankMistakes(segs, []).length, 0);
+});
+
+test('ミス直し: 段落をまたぐ答えは、／で区切っても区切らなくても正解', () => {
+  assert.equal(judgeMistake('もの／外国の機関', 'もの\n外国の機関'), true);
+  assert.equal(judgeMistake('もの 外国の機関', 'もの\n外国の機関'), true);
+  assert.equal(judgeMistake('もの', 'もの\n外国の機関'), false);
+});
+
+import { canonText, isEquivalentMistake, deferredMistakes, FIX_PER_DAY } from '../src/core.js';
+
+test('意味が同じ書き方のゆれは正解・ミスにしない', () => {
+  // ミス直し：前後の文ごと比べる
+  assert.ok(judgeMistake('は', 'には', '課税事業者となる場合', 'その'));
+  assert.ok(judgeMistake('売上に係る対価の返還等', '売上げに係る対価の返還等'));
+  assert.ok(judgeMistake('対し', '対して', '他の事業者に', '適格返還請求書'));
+  // 意味が変わるものは不正解のまま
+  assert.ok(!judgeMistake('若しくは', '又は'));
+  assert.ok(!judgeMistake('以上', '超'));
+  assert.ok(!judgeMistake('行う', '行った', '国内において', '課税資産の'));
+  // 全文書き：ゆれだけのミスはミスノートに入れない
+  const ms = extractMistakes('【売上げ】に係る対価の返還等をした場合には、その金額を控除する。', '売上に係る対価の返還等をした場合は、その金額を控除する。');
+  assert.equal(ms.length, 0);
+  const real = extractMistakes('国内において行った課税資産の譲渡等', '国内において行う課税資産の譲渡等');
+  assert.equal(real.length, 1);
+  assert.equal(canonText('場合には及び'), '場合は及び');
+  assert.ok(isEquivalentMistake({ before: '事業者は', answer: '売上げに', wrote: '売上に', after: '係る' }));
+  assert.ok(!isEquivalentMistake({ before: 'その', answer: '届出書', wrote: '', after: 'を提出' }));
+});
+
+test('ミス直しは1日20問まで。今日解いた分も数え、残りは次の日に回す', () => {
+  const notes = Array.from({ length: 30 }, (_, i) => ({ id: 'm' + i, card: true, done: false, next: '2026-12-10', count: i === 29 ? 5 : 1 }));
+  const d = dueMistakes(notes, '2026-12-10');
+  assert.equal(d.length, FIX_PER_DAY);
+  assert.equal(d[0].id, 'm29', '何度もまちがえた語句が先');
+  assert.equal(deferredMistakes(notes, '2026-12-10'), 10);
+  const after = notes.map((n, i) => (i < 5 ? { ...applyMistakeResult(n, true, '2026-12-10') } : n));
+  assert.equal(dueMistakes(after, '2026-12-10').length, 15, '今日解いた5問を数える');
+  assert.equal(dueMistakes(notes, '2026-12-10', 30).length, 30);
 });

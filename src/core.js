@@ -92,12 +92,316 @@ export function blanksFor(text, seed = 1) {
 const SMALL_KANA = { ぁ: 'あ', ぃ: 'い', ぅ: 'う', ぇ: 'え', ぉ: 'お', っ: 'つ', ゃ: 'や', ゅ: 'ゆ', ょ: 'よ', ゎ: 'わ',
   ァ: 'ア', ィ: 'イ', ゥ: 'ウ', ェ: 'エ', ォ: 'オ', ッ: 'ツ', ャ: 'ヤ', ュ: 'ユ', ョ: 'ヨ', ヮ: 'ワ' };
 
-/** 比較用に正規化する（空白・改行を除き、全角半角と小さい仮名をそろえる） */
-export function normalizeForCompare(text) {
-  return stripMarks(text)
+// 条文の引用（例：（法4③一）（令46①二）（法35の2③））は点数・ミスに入れない（比べる文字から外す）。
+// 書けたかどうかは checkRefs で別に表示する（「法・令・規と何条か」まで。項・号は見ない）
+const REF_INNER = /^[\s、,，・法令規則措別表附第平成年の0-9０-９①-⑳一二三四五六七八九十]+$/;
+const REF_DROP = /[①-⑳一二三四五六七八九十]/;
+
+/** かっこの中身が条文の引用か（「令和5年」のような日付は引用ではない） */
+function isRefInner(inner) {
+  return REF_INNER.test(inner) && /^\s*(法|令(?!和)|規|措|平成)/.test(inner) && /[0-9０-９]/.test(inner);
+}
+
+/** 条文の引用の位置 [開きかっこ, 閉じかっこ] の一覧 */
+function refSpans(chars) {
+  const spans = [];
+  for (let i = 0; i < chars.length; i++) {
+    if (chars[i] !== '（' && chars[i] !== '(') continue;
+    let j = i + 1;
+    while (j < chars.length && !'（）()'.includes(chars[j])) j++;
+    if (j >= chars.length || (chars[j] !== '）' && chars[j] !== ')')) continue;
+    if (isRefInner(chars.slice(i + 1, j).join(''))) spans.push([i, j]);
+    i = j;
+  }
+  return spans;
+}
+
+/** 条文の引用を比べる形にする（項・号と空白を外し、全角半角をそろえる）。例：（法4③一）→ 法4 */
+function refKey(inner) {
+  const c = [...inner];
+  return c
+    .filter((ch, k) => !REF_DROP.test(ch) && !(ch === 'の' && /[一二三四五六七八九十]/.test(c[k + 1] ?? '')))
+    .join('')
+    .normalize('NFKC')
+    .replace(/[\s、,，・]/g, '');
+}
+
+/** 条文の引用（かっこ全体）は比べる文字から外す */
+function refDropMask(chars) {
+  const drop = new Array(chars.length).fill(false);
+  for (const [i, j] of refSpans(chars)) for (let k = i; k <= j; k++) drop[k] = true;
+  return drop;
+}
+
+/**
+ * 全文書きで、本文の条文の引用を書けたか（点数やミスノートには入れない、確認用）。
+ * 返り値: [{ ref: '（法4③一）', ok: true }]
+ */
+export function checkRefs(expected, actual) {
+  const pick = (t) => {
+    const c = [...stripMarks(String(t ?? ''))];
+    return refSpans(c).map(([i, j]) => ({ ref: c.slice(i, j + 1).join(''), key: refKey(c.slice(i + 1, j).join('')) }));
+  };
+  const wrote = pick(actual).map((r) => r.key);
+  return pick(expected).map((r) => {
+    const at = wrote.indexOf(r.key);
+    if (at >= 0) wrote.splice(at, 1);
+    return { ref: r.ref, ok: at >= 0 };
+  });
+}
+
+/** 1文字を比較用にする（空白と句読点・中黒は消し、全角半角と小さい仮名をそろえる） */
+function normChar(c) {
+  return c
     .normalize('NFKC')
     .replace(/\s+/g, '')
-    .replace(/[ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ]/g, (c) => SMALL_KANA[c]);
+    .replace(/[、。，．,.・･…‥⋯]/g, '')
+    .replace(/〔/g, '[')
+    .replace(/〕/g, ']')
+    .replace(/[ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ]/g, (k) => SMALL_KANA[k]);
+}
+
+/**
+ * 本文（【 】を外したもの）の1文字ごとに、比較用の文字（0文字以上）を返す。
+ * 句読点・空白・条文の引用は 0 文字になる。
+ */
+export function normPieces(text) {
+  const chars = [...stripMarks(text)];
+  const drop = refDropMask(chars);
+  markerDropMask(chars, drop);
+  return chars.map((c, k) => (drop[k] ? '' : normChar(c)));
+}
+
+/** 行の頭の箇条書きの番号（①、(1)、(イ) など）は比べない。番号を書いたかどうかはミスにしない */
+function markerDropMask(chars, drop) {
+  for (let i = 0; i < chars.length; i++) {
+    if (i > 0 && chars[i - 1] !== '\n') continue;
+    let k = i;
+    while (k < chars.length && (chars[k] === ' ' || chars[k] === '　')) k++;
+    // 番号のすぐあとが「と・の・又は・及び」などなら、文の一部とみなして比べる（「(1)と(2)の場合」など）
+    const free = (x) => x >= chars.length || !/[とのにを又及並若]/.test(chars[x]);
+    if (/[①-⑳]/.test(chars[k] ?? '') && free(k + 1)) { drop[k] = true; continue; }
+    if (chars[k] === '(' || chars[k] === '（') {
+      let j = k + 1;
+      while (j < chars.length && j - k <= 3 && /[0-9０-９イロハニホヘトチリヌ]/.test(chars[j])) j++;
+      if (j > k + 1 && (chars[j] === ')' || chars[j] === '）') && free(j + 1)) for (let x = k; x <= j; x++) drop[x] = true;
+      continue;
+    }
+    // 「1適格請求書…」「2. 年月日」のように、①の代わりに数字だけで番号を書いたもの
+    // （「2月以内」「3年」のような数字は比べる）
+    let j = k;
+    while (j < chars.length && j - k < 2 && /[0-9０-９]/.test(chars[j])) j++;
+    if (j > k && j < chars.length && !/[0-9０-９年月日週時分秒歳万億兆千百円％%割倍回人名社個件枚通条項号期以未超カヶか]/.test(chars[j]) && free(j)) {
+      if (/[.．、)）]/.test(chars[j])) j++;
+      for (let x = k; x < j; x++) drop[x] = true;
+    }
+  }
+}
+
+/** 比較用に正規化する（空白・改行・句読点・条文の引用を除き、全角半角と小さい仮名をそろえる） */
+export function normalizeForCompare(text) {
+  return normPieces(text).join('');
+}
+
+/**
+ * 意味が同じ書き方のゆれ（採点に影響しないもの）をそろえる。normalizeForCompare のあとに使う。
+ * 「場合には／場合は」「に対して／に対し」、送り仮名（売上げ／売上）、かな書き（又は／または）など。
+ * 「又は／若しくは」「及び／並びに」「以上／超」「者／もの」「等」の違いや、数字・時制は意味が変わるのでそろえない。
+ */
+const EQUIV = [
+  [/場合には/g, '場合は'], [/ときには/g, 'ときは'], [/においては/g, 'において'], [/に対して/g, 'に対し'], [/については/g, 'について'],
+  [/および/g, '及び'], [/または/g, '又は'], [/もしくは/g, '若しくは'], [/ならびに/g, '並びに'], [/但し/g, 'ただし'],
+  [/売上げ/g, '売上'], [/仕入れ/g, '仕入'], [/貸付け/g, '貸付'], [/貸し付け?/g, '貸付'], [/引渡し/g, '引渡'], [/引き渡し?/g, '引渡'],
+  [/取り引き/g, '取引'], [/届け出/g, '届出'], [/申し込み?/g, '申込'], [/申込み/g, '申込'], [/引き取/g, '引取'], [/取り扱/g, '取扱'],
+  [/差し出/g, '差出'], [/差し引/g, '差引'], [/行な/g, '行'], [/繰り越/g, '繰越'], [/切り捨/g, '切捨'], [/払い戻/g, '払戻'],
+  [/申し出/g, '申出'], [/書き換/g, '書換'], [/割り当/g, '割当'], [/受け取/g, '受取'], [/借り入/g, '借入'], [/取り消/g, '取消'],
+  [/組み合わせ/g, '組合せ'], [/組合わせ/g, '組合せ'], [/譲り受/g, '譲受'], [/取り決/g, '取決'], [/立て替/g, '立替'], [/積み立/g, '積立'],
+  [/見積もり?/g, '見積'], [/見積り/g, '見積'], [/売り上/g, '売上'], [/払い込/g, '払込'], [/振り込/g, '振込'], [/繰り延/g, '繰延'],
+];
+export function canonText(text) {
+  let t = String(text ?? '');
+  for (const [re, to] of EQUIV) t = t.replace(re, to);
+  return t;
+}
+
+/** ミスが「意味が同じ書き方のゆれ」だけか（前後の文ごと比べる）。比較用に正規化した before/answer/wrote/after を使う */
+export function isEquivalentMistake(m) {
+  const before = String(m.before ?? '');
+  const after = String(m.after ?? '');
+  const answer = String(m.answer ?? '');
+  const wrote = String(m.wrote ?? '');
+  if (!answer && !wrote) return false;
+  // 何も書けなかった語句はゆれではない（「場合には」の「に」だけ抜けた、のようなものは除く）
+  return canonText(before + answer + after) === canonText(before + wrote + after);
+}
+
+/**
+ * ミス直しで見せる前後の文。本文の中から答えの位置を探し、その文（。か改行まで）をまるごと返す。
+ * 見つからないときは記録した前後15文字を返す。返り値: { pre, post, full, start, end }
+ *   full=本文の中で見つかった、start/end=【 】を外した本文での答えの位置、answer=本文のままの答え
+ */
+export function mistakeContext(text, note) {
+  const fallback = { pre: note.before ?? '', post: note.after ?? '', full: false };
+  if (!text) return fallback;
+  const orig = [...stripMarks(text)];
+  const pieces = normPieces(text);
+  // 比較用の文字の位置 → 本文の位置
+  const map = [];
+  pieces.forEach((p, k) => {
+    for (let x = 0; x < [...p].length; x++) map.push(k);
+  });
+  const E = pieces.join('');
+  const clean = (s) => normalizeForCompare(String(s ?? ''));
+  let ans = clean(note.answer);
+  if (!ans) return fallback;
+  const bef = clean(note.before);
+  const aft = clean(note.after);
+  const find = (x) => {
+    for (const [b, a] of [[bef, aft], [bef.slice(-6), aft.slice(0, 6)], [bef.slice(-6), ''], ['', aft.slice(0, 6)]]) {
+      const i = E.indexOf(b + x + a);
+      if (i >= 0) return i + b.length;
+    }
+    const i = E.indexOf(x);
+    return i < 0 || E.indexOf(x, i + 1) >= 0 ? -1 : i;
+  };
+  let at = find(ans);
+  if (at < 0) {
+    // 古い記録では、行の頭の番号（⑫⑬など）が数字になって答えの端に入っていることがある
+    const trimmed = ans.replace(/^\d{1,2}/, '').replace(/\d{1,2}$/, '');
+    if (trimmed && trimmed !== ans) {
+      at = find(trimmed);
+      if (at >= 0) ans = trimmed;
+    }
+  }
+  if (at < 0) return fallback;
+  const os = map[at];
+  const oe = map[at + ans.length - 1] + 1;
+  // かっこの中の「。」では区切らない
+  const OPEN = '（(';
+  const CLOSE = '）)';
+  // 文の頭まで戻る。答えが文の頭にある（前が短い）ときは、1つ前の文も含める（「ただし」「なお」などの接続詞は前の文がないと意味がわからない）
+  const backSentence = (from) => {
+    let p = from;
+    let depth = 0;
+    while (p > 0 && orig[p - 1] !== '\n' && from - p < 160) {
+      const c = orig[p - 1];
+      if (CLOSE.includes(c)) depth++;
+      else if (OPEN.includes(c)) depth--;
+      else if (c === '。' && depth <= 0) break;
+      p--;
+    }
+    return p;
+  };
+  let s = backSentence(os);
+  if (os - s < 12 && s > 0) {
+    const prev = backSentence(s - 1);
+    // 前の行が箇条書きの見出しなら、見出しは別に示すので含めない
+    if (headLevel(orig.slice(prev, s - 1).join('')) === 99) s = prev;
+  }
+  let e = oe;
+  let depth = 0;
+  while (e < orig.length && orig[e] !== '\n' && e - oe < 160) {
+    const c = orig[e++];
+    if (OPEN.includes(c)) depth++;
+    else if (CLOSE.includes(c)) depth--;
+    else if (c === '。' && depth <= 0) break;
+  }
+  return { pre: orig.slice(s, os).join('').trimStart(), post: orig.slice(oe, e).join('').trimEnd(), full: true, start: os, end: oe, path: headingPath(orig, os), answer: orig.slice(os, oe).join('') };
+}
+
+// 箇条書きの見出しの階層：(1) → ① → (イ)
+const HEAD_LEVELS = [/^[(（][0-9０-９]+[)）]/, /^[①-⑳]/, /^[(（][イロハニホヘトチリヌ][)）]/];
+function headLevel(line) {
+  const t = line.trim();
+  const i = HEAD_LEVELS.findIndex((re) => re.test(t));
+  return i < 0 ? 99 : i;
+}
+
+/**
+ * 本文の位置 pos の行が、どの見出しの下にあるか（例：['(2) 一定の場所（令6①）', '① 船舶', '(イ) 登録のある船舶']）。
+ * 箇条書きの中の短い行だけでは何の話かわからないときに、上の見出しを示すのに使う。
+ */
+export function headingPath(orig, pos) {
+  const chars = Array.isArray(orig) ? orig : [...stripMarks(String(orig))];
+  let ls = pos;
+  while (ls > 0 && chars[ls - 1] !== '\n') ls--;
+  let le = pos;
+  while (le < chars.length && chars[le] !== '\n') le++;
+  let cur = headLevel(chars.slice(ls, le).join(''));
+  const before = chars.slice(0, Math.max(0, ls - 1)).join('').split('\n');
+  const out = [];
+  for (let i = before.length - 1; i >= 0 && cur > 0; i--) {
+    const lv = headLevel(before[i]);
+    if (lv < cur) {
+      out.unshift(before[i].trim());
+      cur = lv;
+    }
+  }
+  return out;
+}
+
+// 答えの両端につく記号（句読点・かっこ・中黒）と、条文の引用の書き出し（「（令」など）
+const EDGE_SYM = /[\s、。，．,.・･…‥⋯()（）「」『』［］\[\]【】〔〕]/;
+function trimEdges(str) {
+  let a = [...str];
+  let changed = true;
+  while (changed && a.length) {
+    changed = false;
+    if (EDGE_SYM.test(a[0])) { a.shift(); changed = true; continue; }
+    if (EDGE_SYM.test(a[a.length - 1])) { a.pop(); changed = true; continue; }
+    // 末尾が「（令」「（法」のような条文の引用の書き出しなら外す
+    const tail = a.slice(-2).join('');
+    if (/^[（(][法令規則]$/.test(tail)) { a = a.slice(0, -2); changed = true; }
+  }
+  return a.join('');
+}
+
+/**
+ * ミスノートを今の判定のルールで点検し直す（古いルールで記録したミスを直す）。
+ *   - 本文の中で答えが見つからないもの、記号だけのものは外す
+ *   - 答えを本文のままの形（両端の記号を除く）に直す
+ *   - 今のルール（句読点・中黒・項号・箇条書きの番号を比べない）ではミスにならないものは外す
+ * 返り値: 点検後のミスノート
+ */
+export function revalidateMistakes(notes, items) {
+  const byId = new Map(items.map((it) => [it.id, it]));
+  const out = [];
+  for (const n of notes) {
+    if (!n.answer) { if (!isTrivialMistake(n)) out.push(n); continue; } // 余分な語句（分析用）
+    const it = byId.get(n.itemId);
+    if (!it) continue;
+    const c = mistakeContext(it.text, n);
+    if (!c.full) continue;
+    const answer = trimEdges(c.answer);
+    if (!/[\p{L}\p{N}]/u.test(answer)) continue;
+    const wrote = String(n.wrote ?? '').replace(/^\d{1,2}/, '').replace(/\d{1,2}$/, '');
+    const bare = (x) => normalizeForCompare(x).replace(/[()[\]{}「」『』【】]/g, '');
+    if (wrote && bare(wrote) === bare(answer)) continue;
+    if (answer === n.answer) { out.push(n); continue; }
+    // 答えを直し、前後の手がかりも今の形にする
+    const E = normalizeForCompare(it.text);
+    const key = normalizeForCompare(answer);
+    const pre = normalizeForCompare([...stripMarks(it.text)].slice(0, c.start).join(''));
+    const at = E.indexOf(key, Math.max(0, pre.length - 5));
+    out.push({
+      ...n,
+      answer,
+      before: at >= 0 ? E.slice(Math.max(0, at - 15), at) : n.before,
+      after: at >= 0 ? E.slice(at + key.length, at + key.length + 15) : n.after,
+    });
+  }
+  return out;
+}
+
+/** ミスノートのうち、句読点や条文の項・号だけのミス（比べなくなったもの）か */
+export function isTrivialMistake(note) {
+  const a = String(note.answer ?? '');
+  // 文字（かな・漢字・英数字）が1つもない＝句読点やかっこなどの記号だけのミス
+  // （余分な語句のミスは答えが空なので、書いた語句のほうで判定する）
+  if (!a) return !/[\p{L}\p{N}]/u.test(String(note.wrote ?? ''));
+  if (!/[\p{L}\p{N}]/u.test(a)) return true;
+  // 古い記録では項・号が数字になっている（例：（法4③一）→ 法43一）
+  return /^[0-9一二三四五六七八九十の、。]+[)）]?$/.test(a) && /[（(][^）)]*[法令規則][0-9の]*$/.test(String(note.before ?? ''));
 }
 
 /**
@@ -149,10 +453,24 @@ export function diffChars(expected, actual) {
   while (i < n) push('missing', a[i++]);
   while (j < m) push('extra', b[j++]);
 
+  // 点数は、意味が同じ書き方のゆれ（場合には／場合は など）をそろえてから数える
+  const ca = [...canonText(a.join(''))];
+  const cb = [...canonText(b.join(''))];
+  const cs = ca.length === n && cb.length === m ? same : lcsLength(ca, cb);
   // 余分な文字も減点する
-  const extra = m - same;
-  const score = Math.max(0, Math.round(((same - extra * 0.5) / n) * 100));
+  const extra = cb.length - cs;
+  const score = Math.max(0, Math.round(((cs - extra * 0.5) / ca.length) * 100));
   return { ops, score: Math.min(100, score) };
+}
+
+function lcsLength(a, b) {
+  let prev = new Uint32Array(b.length + 1);
+  let cur = new Uint32Array(b.length + 1);
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) cur[j] = a[i - 1] === b[j - 1] ? prev[j - 1] + 1 : Math.max(prev[j], cur[j - 1]);
+    [prev, cur] = [cur, prev];
+  }
+  return prev[b.length];
 }
 
 /** 一致率から評価の目安を出す（0:× 1:△ 2:○ 3:◎） */
@@ -464,6 +782,20 @@ export function themeLabel(theme) {
 // ---------- 付録データ（出題分析・体系表・関連・クイズ） ----------
 
 /** 読み込んだ付録データを確かめ、使える形にして返す */
+/** 各〔 〕の要点（理論番号 → { sum: ひとことで, rows: [[見出し, 内容], …] }） */
+function cleanPoints(points) {
+  const out = {};
+  if (!points || typeof points !== 'object') return out;
+  for (const [no, pt] of Object.entries(points)) {
+    if (!pt || typeof pt !== 'object') continue;
+    const rows = Array.isArray(pt.rows)
+      ? pt.rows.filter((r) => Array.isArray(r) && r.length >= 2 && r[1]).map((r) => [String(r[0]), String(r[1])])
+      : [];
+    if (pt.sum || rows.length) out[no] = { sum: String(pt.sum ?? ''), rows };
+  }
+  return out;
+}
+
 export function validateGuide(g) {
   if (!g || typeof g !== 'object' || g.kind !== 'shohizei-guide') {
     throw new Error('付録データのファイルではありません。');
@@ -482,6 +814,7 @@ export function validateGuide(g) {
       related: Array.isArray(p.related)
         ? p.related.filter((r) => r && r.to).map((r) => ({ to: String(r.to), why: String(r.why ?? '') }))
         : [],
+      points: cleanPoints(p.points),
     };
   }
   // 関連は片方に書けば両方に表示する
@@ -552,7 +885,8 @@ export function numberFacts(items) {
         // 短い行や「……」で始まる行は、それだけでは答えられないので前の行も見せる
         const short = [...stripMarks(line)].length < 30 || /^[…・]/.test(line.trim());
         const prompt = short && li > 0 ? `${stripMarks(lines[li - 1])}\n${line}` : line;
-        facts.push({ itemId: it.id, no: it.no, title: it.title, answer: s.text, prompt, context });
+        const answer = s.text.replace(/^[\s・･…‥⋯.．]+|[\s・･…‥⋯.．]+$/g, '').replace(/[・･…‥⋯]{2,}/g, '') || s.text;
+        facts.push({ itemId: it.id, no: it.no, title: it.title, answer, prompt, context });
       });
     });
   }
@@ -566,7 +900,8 @@ const KANJI_DIGIT = { 〇: '0', 一: '1', 二: '2', 三: '3', 四: '4', 五: '5'
  *   全角半角・空白・カンマをそろえ、漢数字を数字に、「1千万」「1000万」を同じ数にする
  */
 export function normalizeNumberText(text) {
-  let s = String(text).normalize('NFKC').replace(/[\s,、]/g, '').replace(/[〇一二三四五六七八九]/g, (c) => KANJI_DIGIT[c]);
+  // 「・・・・」「……」のような点線（リーダー）は答えに含めない
+  let s = String(text).normalize('NFKC').replace(/[\s,、・･…‥⋯·]/g, '').replace(/^\.+|\.+$/g, '').replace(/\.{2,}/g, '').replace(/[〇一二三四五六七八九]/g, (c) => KANJI_DIGIT[c]);
   // 記号は言葉にそろえる（>1千万円 と 1千万円超 を同じ意味として比べる）
   s = s.replace(/≧/g, '以上').replace(/≦/g, '以下').replace(/>/g, '超').replace(/</g, '未満');
   s = s.replace(/十/g, (m, i) => (/\d/.test(s[i - 1] ?? '') ? '' : '1')); // 「十」は 10 として扱う簡易処理
@@ -708,6 +1043,27 @@ export function initialsHint(text, seed = 1) {
       return chars[0] + '〇'.repeat(Math.max(0, chars.length - 1));
     })
     .join('');
+}
+
+// ---------- 思い出す練習（見出し → キーワード） ----------
+
+/**
+ * 思い出す練習の答え合わせ。
+ * ok: 同じ（句読点・空白・全角半角の違いは無視）、near: おしい（一致率70%以上）、ng: ちがう
+ */
+export function judgeRecall(answer, input) {
+  const a = normalizeForCompare(answer);
+  const b = normalizeForCompare(input);
+  if (!b) return 'ng';
+  if (a === b) return 'ok';
+  const { score } = diffChars(answer, input);
+  return score >= 70 ? 'near' : 'ng';
+}
+
+/** 「〔1〕資産の譲渡・貸付け」→ { label: '〔1〕', title: '資産の譲渡・貸付け' } */
+export function splitItemTitle(short) {
+  const m = String(short ?? '').match(/^\s*(〔[0-9０-９]+〕)\s*(.*)$/);
+  return m ? { label: m[1], title: m[2].trim() } : { label: '', title: String(short ?? '').trim() };
 }
 
 // ---------- 連続学習日数・経験値 ----------
@@ -962,7 +1318,29 @@ export function extractMistakes(text, actual) {
     const after = chars.slice(e, e + 15).join('');
     const m = { answer, wrote: wrote === answer ? '' : wrote, before, after };
     return { ...m, types: classifyMistake(m) };
+  }).filter((m) => !isEquivalentMistake(m));
+}
+
+/**
+ * 穴埋めで「間違えた」印を付けた穴を、ミスノートに入れる形にする（全文書きのミスと同じ形）。
+ * segs: blanksFor の結果、wrong: 間違えた穴の番号（穴だけを0から数えたもの）
+ */
+export function blankMistakes(segs, wrong) {
+  const set = new Set(wrong);
+  let chars = [];
+  const pos = [];
+  for (const s of segs) {
+    const t = [...normalizeForCompare(s.text)];
+    if (s.blank) pos.push([chars.length, chars.length + t.length]);
+    chars = chars.concat(t);
+  }
+  const out = [];
+  pos.forEach(([a, b], i) => {
+    if (!set.has(i) || b <= a) return;
+    const m = { answer: chars.slice(a, b).join(''), wrote: '', before: chars.slice(Math.max(0, a - 15), a).join(''), after: chars.slice(b, b + 15).join('') };
+    out.push({ ...m, types: classifyMistake(m) });
   });
+  return out;
 }
 
 /**
@@ -972,6 +1350,7 @@ export function extractMistakes(text, actual) {
 export function addMistakes(notes, item, found, today) {
   const out = notes.map((n) => ({ ...n }));
   for (const f of found) {
+    if (isTrivialMistake(f) || isEquivalentMistake(f)) continue; // 記号だけ・書き方のゆれだけのミスは記録しない
     const card = Boolean(f.answer) && [...f.answer].length <= 40;
     const hit = out.find((n) => n.itemId === item.id && n.answer === f.answer && f.answer);
     if (hit) {
@@ -999,15 +1378,40 @@ export function addMistakes(notes, item, found, today) {
   return out;
 }
 
-/** 今日のミス直し（出題日が来ていて、まだ卒業していないカード） */
-export function dueMistakes(notes, today) {
-  return notes.filter((n) => n.card && !n.done && n.next && n.next <= today);
+/** 1日に出すミス直しの上限（残りは次の日以降に回す） */
+export const FIX_PER_DAY = 20;
+
+/**
+ * 今日のミス直し（出題日が来ていて、まだ卒業していないカード）。
+ * 1日 max 問まで（今日すでに解いた分も数える）。何度もまちがえている語句から先に出す。
+ */
+export function dueMistakes(notes, today, max = FIX_PER_DAY) {
+  const due = notes.filter((n) => n.card && !n.done && n.next && n.next <= today);
+  const doneToday = notes.filter((n) => n.fixed === today).length;
+  const room = Math.max(0, max - doneToday);
+  return due
+    .sort((a, b) => (b.count ?? 1) - (a.count ?? 1) || (a.next < b.next ? -1 : a.next > b.next ? 1 : 0))
+    .slice(0, room);
+}
+
+/** 上限をこえて、次の日以降に回したミス直しの数 */
+export function deferredMistakes(notes, today, max = FIX_PER_DAY) {
+  const all = notes.filter((n) => n.card && !n.done && n.next && n.next <= today).length;
+  return Math.max(0, all - dueMistakes(notes, today, max).length);
 }
 
 /** ミス直しの答え合わせ（空白・全角半角・小さい仮名の違いは無視） */
-export function judgeMistake(input, answer) {
-  const a = normalizeForCompare(input);
-  return a.length > 0 && a === normalizeForCompare(answer);
+export function judgeMistake(input, answer, before = '', after = '') {
+  // 段落をまたぐ答えは「もの／外国の機関」のように／で区切って入力してよい
+  const cut = (x) => normalizeForCompare(String(x).replace(/[/／]/g, ''));
+  const a = cut(input);
+  if (!a.length) return false;
+  const b = cut(answer);
+  if (a === b) return true;
+  // 意味が同じ書き方のゆれ（場合には／場合は、売上げ／売上 など）は正解にする
+  const pre = normalizeForCompare(before);
+  const post = normalizeForCompare(after);
+  return canonText(pre + a + post) === canonText(pre + b + post);
 }
 
 /**
@@ -1016,7 +1420,7 @@ export function judgeMistake(input, answer) {
  *   1回目でまちがえた → 段階を0に戻し、次の日にもう一度
  */
 export function applyMistakeResult(note, firstTryCorrect, today) {
-  const n = { ...note, last: today };
+  const n = { ...note, last: today, fixed: today };
   if (firstTryCorrect) {
     n.stage += 1;
     if (n.stage >= 3) {
@@ -1060,7 +1464,7 @@ export function diffForDisplay(expected, actual) {
   const { ops } = diffChars(expected, actual);
   const orig = [...stripMarks(expected)];
   // 本文の1文字ごとに、比べるときの文字（0文字以上）を対応させる
-  const pieces = orig.map((ch) => [...normalizeForCompare(ch)]);
+  const pieces = normPieces(expected).map((p) => [...p]);
   const out = [];
   const push = (type, text) => {
     const last = out[out.length - 1];
