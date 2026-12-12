@@ -755,7 +755,8 @@ export function validateBackup(data) {
   }
   const mistakes = Array.isArray(data.mistakes) ? data.mistakes.filter((m) => m && m.itemId && Array.isArray(m.types)) : [];
   const answers = Array.isArray(data.answers) ? data.answers.filter((a) => a && a.itemId && typeof a.text === 'string') : [];
-  return { version: 1, items, states, guide, quizScores, stats, plan, schedule, mistakes, answers };
+  const openings = data.openings && typeof data.openings === 'object' && !Array.isArray(data.openings) ? data.openings : {};
+  return { version: 1, items, states, guide, quizScores, stats, plan, schedule, mistakes, answers, openings };
 }
 
 // ---------- テーマ名 ----------
@@ -1523,4 +1524,109 @@ export function trimAnswers(answers, keep) {
     if (count[a.itemId] <= keep) out.push(a);
   }
   return out.reverse();
+}
+
+// ---------- 出だしクイズ（タイトル → 最初の1文） ----------
+
+/** かっこの中の「。」では切らずに、最初の1文（「。」まで）を返す */
+function firstSentence(line) {
+  let depth = 0;
+  const chars = [...line];
+  for (let i = 0; i < chars.length; i++) {
+    const c = chars[i];
+    if (c === '（' || c === '(') depth++;
+    else if ((c === '）' || c === ')') && depth > 0) depth--;
+    else if (c === '。' && depth === 0) return chars.slice(0, i + 1).join('');
+  }
+  return line;
+}
+
+/**
+ * 理論の出だし。本文の前にある見出し行（(1) 課税の対象（法4①） など）は lead に入れ、
+ * 最初の本文の行の1文目を sentence にする（【 】は残す）。
+ */
+export function openingOf(text) {
+  const lead = [];
+  for (const raw of String(text ?? '').split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    const m = line.match(HEADING);
+    if (m && !line.includes('【') && [...m[2].replace(LAW_REF, '').trim()].length <= 30) {
+      lead.push(line);
+      continue;
+    }
+    const sentence = firstSentence(m ? `${m[2]}` : line).trim();
+    return { lead, sentence, head: firstClause(sentence) };
+  }
+  return { lead, sentence: '', head: '' };
+}
+
+/** 1文の出だし（かっこの外の最初の「、」まで。短すぎるときは次の「、」まで） */
+function firstClause(sentence) {
+  let depth = 0;
+  let plain = 0;
+  const chars = [...sentence];
+  for (let i = 0; i < chars.length; i++) {
+    const c = chars[i];
+    if (c === '（' || c === '(') depth++;
+    else if ((c === '）' || c === ')') && depth > 0) depth--;
+    if (c !== '【' && c !== '】') plain++;
+    if (c === '、' && depth === 0 && plain >= 8) return chars.slice(0, i + 1).join('');
+  }
+  return sentence;
+}
+
+/** 出だしの答え合わせ。書き方のゆれはそろえてから比べる（ok / near / ng） */
+export function judgeOpening(answer, input) {
+  return judgeRecall(canonText(normalizeForCompare(stripMarks(answer))), canonText(normalizeForCompare(input)));
+}
+
+/**
+ * 書いたところまでで判定する。出だし（head）より短く書いたら head と、長く書いたら1文の同じ長さまでと比べる。
+ * 返り値 { v: ok|near|ng, target: 比べた正解（【 】なし） }
+ */
+export function judgeOpeningInput(op, input) {
+  const sentence = canonText(normalizeForCompare(stripMarks(op.sentence)));
+  const head = canonText(normalizeForCompare(stripMarks(op.head)));
+  const inp = canonText(normalizeForCompare(input));
+  if (!inp) return { v: 'ng', target: stripMarks(op.head) };
+  const len = Math.max([...head].length, [...inp].length);
+  const target = [...sentence].slice(0, len).join('');
+  // 画面に出す正解：もとの書き方のまま、比べた長さのところまで
+  const raw = [...stripMarks(op.sentence)];
+  let shown = '';
+  let n = 0;
+  for (const c of raw) {
+    if (n >= len) break;
+    shown += c;
+    n += [...canonText(normalizeForCompare(shown))].length - n;
+  }
+  return { v: judgeRecall(target, inp), target, shown };
+}
+
+export const OPENING_PER_ROUND = 10;
+
+/**
+ * 出だしクイズに出す理論を選ぶ。覚えた（一度でも学習した）理論が対象。
+ * 前回×のもの → まだ出していないもの → 前に出した日が古いもの の順。今日もう○にしたものは出さない。
+ */
+export function pickOpenings(items, states, openings, today, n = OPENING_PER_ROUND) {
+  const learned = items.filter((it) => states?.[it.id]?.history?.length && openingOf(it.text).sentence);
+  const rec = (it) => openings?.[it.id];
+  const pool = learned.filter((it) => !(rec(it)?.last === today && rec(it)?.result === 'ok'));
+  const rank = (it) => {
+    const r = rec(it);
+    if (!r) return 1;
+    return r.result === 'ng' ? 0 : 2;
+  };
+  return pool
+    .sort((a, b) => rank(a) - rank(b) || String(rec(a)?.last ?? '').localeCompare(String(rec(b)?.last ?? '')) || compareNo(a, b))
+    .slice(0, n);
+}
+
+/** 出だしクイズの結果を記録する */
+export function applyOpeningResult(openings, id, ok, today) {
+  const r = openings[id] ?? { ok: 0, ng: 0 };
+  openings[id] = { ok: r.ok + (ok ? 1 : 0), ng: r.ng + (ok ? 0 : 1), last: today, result: ok ? 'ok' : 'ng' };
+  return openings[id];
 }

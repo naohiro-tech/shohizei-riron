@@ -59,6 +59,11 @@ import {
   streakDays,
   expOf,
   levelOf,
+  openingOf,
+  judgeOpeningInput,
+  pickOpenings,
+  applyOpeningResult,
+  OPENING_PER_ROUND,
 } from './core.js';
 import { CHARACTERS, SKINS } from './characters.js';
 import { load, save } from './storage.js';
@@ -78,6 +83,7 @@ if (!Array.isArray(data.mistakes)) data.mistakes = [];
   if (JSON.stringify(data.mistakes) !== before) save(data);
 }
 if (!Array.isArray(data.answers)) data.answers = [];
+if (!data.openings || typeof data.openings !== 'object') data.openings = {};
 const view = document.getElementById('view');
 
 // ---------- 小さな道具 ----------
@@ -1357,6 +1363,11 @@ function renderQuizList() {
         <b>ミス直し（今日 ${countJa(dueMistakes(data.mistakes, localToday()).length)}）</b>
         <span>全文書きで書けなかった語句だけを解き直します。次の日・3日後・7日後に出て、3回続けて1回目で正解すると卒業です。</span>
       </a>
+      <a class="quiz-card" href="#opening">
+        <b>出だしクイズ（${OPENING_PER_ROUND}問）</b>
+        <span>タイトルを見て、理論の書き出し（最初の「、」まで）を思い出します。書いても、声に出すだけでも大丈夫です。覚えた理論から、前回×のもの・まだ出していないものを先に出します。</span>
+        ${scoreLine('opening')}
+      </a>
       <a class="quiz-card" href="#mistakes">
         <b>クセ分析</b>
         <span>記録したミスを「語尾」「数字・期間」「かっこ書き」などに分けて、間違えやすいところと覚え方を表示します。</span>
@@ -2072,11 +2083,131 @@ function renderData() {
 
 // ---------- 画面の切り替え ----------
 
+// ---------- 画面: 出だしクイズ ----------
+
+function renderOpening() {
+  const today = localToday();
+  const crumb = `<p class="crumb"><a class="link" href="#quiz">クイズ一覧</a> › 出だしクイズ</p>`;
+  const queue = pickOpenings(applyFilter(data.items, filter), data.states, data.openings, today);
+  if (!queue.length) {
+    view.innerHTML = `${crumb}<h2>出だしクイズ</h2>
+      <p>今出せる理論がありません。理論を一度学習する（穴埋め・全文書きなど）と、ここに出るようになります。今日○にした理論は、今日はもう出ません。</p>
+      ${filter.theme !== 'all' || filter.rank !== 'all' ? '<p class="hint">一覧画面の絞り込みがかかっています。「すべて」に戻すと増えるかもしれません。</p>' : ''}
+      <a class="btn" href="#quiz">クイズ一覧へ</a>`;
+    return;
+  }
+  const total = queue.length;
+  const retried = new Set();
+  let done = 0;
+  let firstOk = 0;
+  const wrong = [];
+
+  const show = () => {
+    const it = queue[0];
+    if (!it) return finish();
+    const op = openingOf(it.text);
+    const head = stripMarks(op.head);
+    const rest = stripMarks(op.sentence).slice(head.length);
+    window.scrollTo(0, 0);
+    view.innerHTML = `${crumb}
+      <div class="quiz-progress">${Math.min(done + 1, total)} / ${total}${retried.has(it.id) ? '　（もう一度）' : ''}</div>
+      <div class="op-q">
+        <span class="no">${esc(it.no)}</span>
+        <b class="op-title">${esc(it.title)}</b>
+        ${op.lead.length ? `<p class="op-lead">${op.lead.map(esc).join('<br>')}<br>↓ この次の書き出しは？</p>` : '<p class="op-lead">書き出しは？</p>'}
+      </div>
+      <form id="oform" autocomplete="off">
+        <textarea id="oin" class="op-in" rows="2" placeholder="書き出しを書く（声に出すだけでもOK。空のまま「答えを見る」でも大丈夫）"></textarea>
+        <div class="form-actions">
+          <button type="button" class="btn" id="ohint">ヒント</button>
+          <button type="submit" class="btn btn-primary" id="oshow">答えを見る</button>
+        </div>
+        <p class="hint" id="ohinttext" hidden>最初の文字：<b>${esc([...head].slice(0, 3).join(''))}</b>${'〇'.repeat(Math.max(0, Math.min(12, [...head].length - 3)))}</p>
+      </form>
+      <div id="ores"></div>`;
+    const inp = document.getElementById('oin');
+    document.getElementById('ohint').addEventListener('click', () => (document.getElementById('ohinttext').hidden = false));
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        reveal();
+      }
+    });
+    document.getElementById('oform').addEventListener('submit', (e) => {
+      e.preventDefault();
+      reveal();
+    });
+    let revealed = false;
+    function reveal() {
+      if (revealed) return;
+      revealed = true;
+      inp.readOnly = true;
+      document.getElementById('oshow').hidden = true;
+      document.getElementById('ohint').hidden = true;
+      const typed = inp.value.trim();
+      const j = typed ? judgeOpeningInput(op, typed) : null;
+      document.getElementById('ores').innerHTML = `
+        <div class="theory op-ans"><b class="op-head">${esc(head)}</b><span class="op-rest">${esc(rest)}</span></div>
+        ${
+          j
+            ? `<p><span class="rv rv-${j.v}">${RECALL_MARK[j.v]}</span>${j.v === 'ok' ? '書いたところまで合っています' : j.v === 'near' ? 'おしい' : 'ちがうところがあります'}</p>
+              ${j.v === 'ok' ? '' : `<p class="legend"><span class="d-missing">抜け・誤り</span><span class="d-extra">余分</span></p>
+              <div class="theory diff small">${diffForDisplay(j.shown, typed).map((o) => (o.type === 'plain' ? esc(o.text) : `<span class="d-${o.type}">${esc(o.text)}</span>`)).join('')}</div>`}`
+            : '<p class="hint">自分で思い出した書き出しと比べて、言えたかどうかを選んでください。</p>'
+        }
+        <p class="hint">太字の部分（最初の「、」まで）が言えたら○です。×なら、太字を声に出して1回読んでから進みましょう。</p>
+        <div class="form-actions">
+          <button class="btn ${!j || j.v === 'ok' ? 'btn-primary' : ''}" id="ook">○ 言えた</button>
+          <button class="btn ${j && j.v !== 'ok' ? 'btn-primary' : ''}" id="ong">× 言えなかった</button>
+        </div>
+        <p><a class="link" href="#blank-${encodeURIComponent(it.id)}">この理論の穴埋めへ ›</a></p>`;
+      const answer = (ok) => {
+        const first = !retried.has(it.id);
+        applyOpeningResult(data.openings, it.id, ok, today);
+        persist();
+        queue.shift();
+        if (first) {
+          done++;
+          if (ok) firstOk++;
+          else wrong.push(it);
+        }
+        // ×のものは、このラウンドの最後にもう一度だけ出す
+        if (!ok && first) {
+          retried.add(it.id);
+          queue.push(it);
+        }
+        show();
+      };
+      document.getElementById('ook').addEventListener('click', () => answer(true));
+      document.getElementById('ong').addEventListener('click', () => answer(false));
+      document.getElementById(!j || j.v === 'ok' ? 'ook' : 'ong').focus({ preventScroll: true });
+    }
+  };
+
+  const finish = () => {
+    saveScore('opening', firstOk, total);
+    window.scrollTo(0, 0);
+    view.innerHTML = `${crumb}
+      <div class="score"><b>${firstOk}</b><span>/ ${total} 問　1回目で言えた</span></div>
+      ${mascot(firstOk === total ? 'party' : firstOk / total >= 0.7 ? 'happy' : 'sad', 'end', { correct: firstOk, total })}
+      ${
+        wrong.length
+          ? `<h3>言えなかった書き出し</h3><ul class="wrong-list">${wrong
+              .map((it) => `<li><p><span class="no">${esc(it.no)}</span> ${esc(it.title)}</p><p class="hint">${esc(stripMarks(openingOf(it.text).head))}</p></li>`)
+              .join('')}</ul><p class="hint">×のものは、次にこのクイズを開いたときに先に出ます。</p>`
+          : '<p>全部言えました。</p>'
+      }
+      <div class="form-actions spaced"><button class="btn btn-primary" id="again">次の${OPENING_PER_ROUND}問</button><a class="btn" href="#quiz">クイズ一覧へ</a></div>`;
+    document.getElementById('again').addEventListener('click', () => route());
+  };
+  show();
+}
+
 function route() {
   const h = decodeURIComponent(location.hash.slice(1)) || 'today';
   const [name, ...rest] = h.split('-');
   const id = rest.join('-');
-  const navName = { prob: 'map', tips: 'map', quiznum: 'quiz', quizg: 'quiz', blank: 'today', write: 'today', recall: 'today', fix: 'today', mistakes: 'quiz' }[name] ?? name;
+  const navName = { prob: 'map', tips: 'map', quiznum: 'quiz', quizg: 'quiz', blank: 'today', write: 'today', recall: 'today', fix: 'today', mistakes: 'quiz', opening: 'quiz' }[name] ?? name;
   document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('active', a.dataset.nav === navName));
   window.scrollTo(0, 0);
   switch (name) {
@@ -2112,6 +2243,8 @@ function route() {
       return renderFix();
     case 'mistakes':
       return renderMistakes();
+    case 'opening':
+      return renderOpening();
     default:
       return renderToday();
   }

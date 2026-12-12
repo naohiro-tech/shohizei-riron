@@ -624,3 +624,12 @@ html[data-skin="wa"] .m-bubble { border-radius: 2px; }
 .fix-ans.ok { color: var(--ok, #2e7d4f); background: rgba(46, 125, 79, .1); }
 .fix-ans.ng { color: var(--ng, #c62828); background: rgba(198, 40, 40, .1); }
 .fix-wrote { color: var(--muted); font-size: .8em; margin-left: 2px; }
+
+/* 出だしクイズ */
+.op-q { display: grid; gap: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; margin: 10px 0; }
+.op-title { font-size: 17px; color: var(--ink); }
+.op-lead { margin: 0; font-size: 13px; color: var(--ink-soft); }
+.op-in { width: 100%; box-sizing: border-box; font-size: 16px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); resize: vertical; }
+.op-ans { margin-top: 10px; }
+.op-head { color: var(--brand); font-weight: 800; }
+.op-rest { color: var(--ink-soft); }

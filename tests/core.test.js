@@ -764,3 +764,25 @@ test('ミス直しは1日20問まで。今日解いた分も数え、残りは�
   assert.equal(dueMistakes(after, '2026-12-10').length, 15, '今日解いた5問を数える');
   assert.equal(dueMistakes(notes, '2026-12-10', 30).length, 30);
 });
+
+test('出だしクイズ：見出し行を飛ばし、かっこの中の「。」で切らずに最初の1文と「、」までを取る', async () => {
+  const { openingOf, judgeOpeningInput, pickOpenings, applyOpeningResult } = await import('../src/core.js');
+  const op = openingOf('(1) 課税の対象（法4①）\n【国内において事業者】が行った【資産の譲渡等】（【特定資産の譲渡等】を【除く】。）には、【消費税】を【課する】。\n① 次');
+  assert.deepEqual(op.lead, ['(1) 課税の対象（法4①）']);
+  assert.equal(op.sentence.replace(/[【】]/g, ''), '国内において事業者が行った資産の譲渡等（特定資産の譲渡等を除く。）には、消費税を課する。');
+  assert.equal(op.head.replace(/[【】]/g, ''), '国内において事業者が行った資産の譲渡等（特定資産の譲渡等を除く。）には、');
+  const op2 = openingOf('【適格請求書発行事業者】は、国内において行った場合には、交付しなければならない。');
+  assert.equal(judgeOpeningInput(op2, '適格請求書発行事業者は、').v, 'ok');
+  assert.equal(judgeOpeningInput(op2, '課税事業者は').v, 'ng');
+  assert.equal(judgeOpeningInput(op2, '').v, 'ng');
+
+  const items = [{ id: 'a', no: '1-1-1', text: '甲は、乙する。' }, { id: 'b', no: '1-1-2', text: '丙は、丁する。' }, { id: 'c', no: '1-1-3', text: '戊は、己する。' }];
+  const states = { a: { history: [{ date: '2026-12-01' }] }, b: { history: [{ date: '2026-12-01' }] } };
+  const openings = {};
+  assert.deepEqual(pickOpenings(items, states, openings, '2026-12-12').map((i) => i.id), ['a', 'b']);
+  applyOpeningResult(openings, 'a', true, '2026-12-12');
+  applyOpeningResult(openings, 'b', false, '2026-12-12');
+  assert.deepEqual(pickOpenings(items, states, openings, '2026-12-12').map((i) => i.id), ['b']);
+  assert.deepEqual(pickOpenings(items, states, openings, '2026-12-13').map((i) => i.id), ['b', 'a']);
+  assert.deepEqual(openings.b, { ok: 0, ng: 1, last: '2026-12-12', result: 'ng' });
+});
