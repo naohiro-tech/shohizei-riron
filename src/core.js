@@ -1063,8 +1063,9 @@ export function judgeRecall(answer, input) {
 
 /** 「〔1〕資産の譲渡・貸付け」→ { label: '〔1〕', title: '資産の譲渡・貸付け' } */
 export function splitItemTitle(short) {
-  const m = String(short ?? '').match(/^\s*(〔[0-9０-９]+〕)\s*(.*)$/);
-  return m ? { label: m[1], title: m[2].trim() } : { label: '', title: String(short ?? '').trim() };
+  // 〔N〕が先頭でなくても（グループ名が理論のタイトルと違うときなど）、〔N〕のあとを見出しにする
+  const m = String(short ?? '').match(/(〔[0-9０-９]+〕)\s*(.*)$/);
+  return m && m[2].trim() ? { label: m[1], title: m[2].trim() } : { label: '', title: String(short ?? '').trim() };
 }
 
 // ---------- 連続学習日数・経験値 ----------

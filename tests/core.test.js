@@ -680,6 +680,7 @@ test('思い出す練習: 答え合わせは句読点・中黒を無視し、お
   assert.equal(judgeRecall('役務の提供', ''), 'ng');
   assert.deepEqual(splitItemTitle('〔2〕役務の提供'), { label: '〔2〕', title: '役務の提供' });
   assert.deepEqual(splitItemTitle('課税の対象'), { label: '', title: '課税の対象' });
+  assert.deepEqual(splitItemTitle('課税資産の譲渡等及び特定課税仕入れについての確定申告及び納付・還付〔2〕提出期限の特例'), { label: '〔2〕', title: '提出期限の特例' });
 });
 
 test('付録データ: 各〔 〕の要点を残し、空のものは外す', () => {
