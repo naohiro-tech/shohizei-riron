@@ -802,6 +802,13 @@ function renderBlank(id) {
     </div>
     <p class="crumb"><a class="link" href="#prob-${encodeURIComponent(problemOf(it.no))}">問題 ${esc(problemOf(it.no))} のページ（関連・覚え方）›</a> ${freqBadge(problemOf(it.no))}</p>
     <p class="hint">頭の中で答えてから穴を押すと、答えが見えます。押すたびに「<b>答えを見る → 間違えた（赤） → 取り消し → 隠す</b>」をくり返します。赤で止めた穴が「間違えた」になり、評価を押したときにミスノートに入ります（ミス直しで解き直せます）。押し間違えたら、赤からもう1回押せば取り消せます。「全部隠す」で隠しても赤の印は残ります。</p>
+    ${recallBox({
+      title: '思い出すヒント',
+      lead: '詰まったら、ヒントを1つずつ開いてください。見て確認するのも練習のうちです。',
+      open: false,
+      steps: itemHintSteps(it),
+    })}
+    <p class="hint"><a class="link" href="#recall-${encodeURIComponent(problemOf(it.no))}">問題 ${esc(problemOf(it.no))} の見出しテスト（思い出す練習）›</a></p>
     <div class="theory">${body}</div>
     <div class="study-tools">
       <button class="btn" id="reveal">すべて表示</button>
@@ -850,6 +857,7 @@ function renderBlank(id) {
     view.querySelectorAll('.hole.wrong').forEach((h) => { h.classList.remove('wrong', 'red'); h.setAttribute('aria-pressed', 'false'); if (h.dataset.step === '2') h.dataset.step = '1'; });
     update();
   });
+  bindRecall();
   bindGrades(it, 'blank', null, (today) => {
     const found = blankMistakes(segs, wrongIdx());
     if (!found.length) return null;
@@ -1131,6 +1139,21 @@ function recallBox({ title, lead, steps, open = true }) {
         )
         .join('')}
     </details>`;
+}
+
+/** 1つの理論の「思い出すヒント」（穴埋め・全文書きの画面で使う） */
+function itemHintSteps(it) {
+  const key = problemOf(it.no);
+  const head = stripMarks(openingOf(it.text).head);
+  const tips = metaOf(key)?.tips ?? [];
+  return [
+    { label: '書き出し', html: head ? `<p class="op-ans theory small"><b class="op-head">${esc(head)}</b>…</p>` : '' },
+    { label: '趣旨', html: purposeHtml(key) },
+    // 要点がまだない理論は、要点の段に骨組みが出て次の段と同じになるので出さない
+    { label: '要点（誰が・どんなとき・どうなる）', html: pointOf(it) ? pointsHtml(it, key) : '' },
+    { label: '骨組み（見出し）', html: outlineHtml(it, key) },
+    { label: '覚え方のポイント', html: tips.length ? `<ul>${tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : '' },
+  ];
 }
 
 function bindRecall() {
